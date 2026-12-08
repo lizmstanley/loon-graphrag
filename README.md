@@ -12,6 +12,30 @@ Early development.
 
 The PDFs and the reference data are not in this repository. Point the pipeline at a local copy.
 
+## Download journal PDFs
+
+The Minnesota Ornithologists' Union publishes the journal archive on [moumn.org](https://moumn.org/loon/?family=issues), one PDF per year. `loon-fetch` downloads the public years into `data/pdfs/<year>.pdf`:
+
+```sh
+uv run loon-fetch 1957                  # one year
+uv run loon-fetch 1950-1959             # a range, both ends included
+uv run loon-fetch 1950-1959 --dry-run   # list what would be downloaded, and how many
+uv run loon-fetch --all                 # every public year, about 11 GB
+```
+
+The MOU site runs on shared hosting with bandwidth limits. Fetch only the years you need, and use `--all` only when you need the whole archive.
+
+- One request at a time, 5 seconds apart. Server errors are retried with a longer wait. The run stops after 3 files in a row fail.
+- A file already in the folder is not downloaded again. `--force` downloads it again. `--cache <folder>` picks another folder.
+- The current year and the year before are for MOU members only. They are skipped with a message. No login is ever attempted.
+- A year with no public PDF is recorded as missing. A year the issues page does not list is not requested.
+- The command exits non-zero if any file failed. Run it again to retry those files.
+- A rerun after an interruption picks up where it stopped. A download writes to `<year>.pdf.part` and is renamed only when complete.
+
+`data/pdfs/manifest.json` records each year's URL, size, SHA-256, download time, and status (`downloaded`, `missing`, or `failed`).
+
+`loon-extract` reads one PDF per issue (`<year>-<issue>.pdf`), so it does not read these whole-year files yet.
+
 ## Extract text chunks
 
 Extraction reads each `<year>-<issue>.pdf` with Docling's layout model and the PDF's existing text layer. It writes one JSON Lines file per issue to `data/chunks/<year>-<issue>.jsonl`. Docling is an optional extra, so the default install skips it and its model weights.

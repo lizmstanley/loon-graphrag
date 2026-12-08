@@ -35,8 +35,8 @@ def found(text, dictionary):
     ("text", "expected"),
     [
         pytest.param(
-            "Two Oldsquaws on Lake Superior",
-            [("Oldsquaws", ("Long-tailed Duck",), None, MatchKind.HISTORICAL)],
+            "Two Gray Jays at a feeder",
+            [("Gray Jays", ("Canada Jay",), None, MatchKind.HISTORICAL)],
             id="historical-plural",
         ),
         pytest.param(
@@ -261,7 +261,7 @@ def test_tag_folder_writes_every_chunk_with_its_tags(tmp_path, dictionary):
     write_jsonl(
         chunk_dir / "1984-4.jsonl",
         [
-            chunk_row("1984-4-p1-0", "A Merlin and two Oldsquaws.", year=1984, printed_page=280),
+            chunk_row("1984-4-p1-0", "A Merlin and two Gray Jays.", year=1984, printed_page=280),
             chunk_row("1984-4-p1-1", "No birds here.", year=1984, printed_page=280),
         ],
     )
@@ -270,11 +270,11 @@ def test_tag_folder_writes_every_chunk_with_its_tags(tmp_path, dictionary):
     rows = [json.loads(line) for line in (out / "1984-4.jsonl").read_text().splitlines()]
     assert results == [(out / "1984-4.jsonl", 2, 2)]
     assert [[t["species"] for t in row["species"]] for row in rows] == [
-        ["Long-tailed Duck", "Merlin"],
+        ["Canada Jay", "Merlin"],
         [],
     ]
     assert rows[0]["species"][0]["mentions"] == [
-        {"name": "Oldsquaws", "position": "body", "match": "historical"}
+        {"name": "Gray Jays", "position": "body", "match": "historical"}
     ]
     assert rows[0]["volume"] == 56
     assert rows[0]["printed_page"] == 280

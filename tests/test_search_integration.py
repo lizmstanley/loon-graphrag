@@ -10,10 +10,10 @@ from loon_graphrag.search import SearchFilters, search
 from loon_graphrag.sections import Section
 
 SPOONBILL = "A Roseate Spoonbill fed in a pond in Bloomington."
-OLDSQUAW = "Two Oldsquaw on Lake Superior at Duluth."
+GRAY_JAY = "A Gray Jay took suet at a feeder near Ely."
 CHUNKS = [
     chunk_row("2018-4-p10-0", SPOONBILL, printed_page=150),
-    chunk_row("2018-4-p2-0", OLDSQUAW, printed_page=120),
+    chunk_row("2018-4-p2-0", GRAY_JAY, printed_page=120),
     {
         **chunk_row("1957-3-p4-0", "Loons nested on Koochiching lakes.", year=1957, issue=3),
         "journal": "The Flicker",
@@ -51,9 +51,9 @@ def test_misspelled_words_still_match_and_are_highlighted(client, indexed, embed
 
 
 def test_current_name_finds_the_historical_name(client, indexed, embedder):
-    [top, *_] = search(client, embedder, "Long-tailed Duck", alias=indexed)
+    [top, *_] = search(client, embedder, "Canada Jay", alias=indexed)
     assert top.id == "2018-4-p2-0"
-    assert "**Oldsquaw**" in top.passage
+    assert "**Gray**" in top.passage
 
 
 def test_result_carries_its_citation(client, indexed, embedder):

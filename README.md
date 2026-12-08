@@ -4,6 +4,47 @@ Hybrid search and a knowledge graph over *The Flicker* (1929-1963) and *The Loon
 
 The journal exists as scanned PDFs with no search. This project extracts layout-aware text from them, indexes it in OpenSearch for keyword and vector search, and maps species, historical bird names, counties, observers, and articles in Neo4j. An MCP server answers questions with citations to volume and page.
 
+## Results so far
+
+These numbers come from five sample issues: 1936 No. 2, 1957 No. 3, 1964 No. 1, 1984 No. 4, and 2018 No. 4, which make 952 chunks. Ground truth is the MOU's published species index, built by hand over decades, which lists the species on each page and the subject species of each article. The full archive hasn't been run yet, and the Neo4j graph and MCP server aren't built.
+
+### Search
+
+A plain-words question returns cited passages from keyword and vector search, fused by rank (passages trimmed here):
+
+```text
+$ uv run loon-search "Lesser Black-backed Gull first state record" --size 3
+1. *The Loon* Vol. 90, No. 4 (2018), p. 161 · seasonal_report
+   Key to the Seasonal Report
+2. *The Loon* Vol. 56, No. 4 (1984), p. 240 · article
+   MINNESOTA'S FIRST LESSER BLACKBACKED GULL: OCTOBER BIRDING, PART II
+3. *The Loon* Vol. 90, No. 4 (2018), p. 149 · seasonal_report
+   The 2018 Spring Season 1 March to 31 May 2018
+```
+
+Search isn't scored yet. [The evaluation design](docs/design/graph-seed-and-eval.md) covers how it will be measured against the index.
+
+### Species tagging
+
+`loon-tag` finds the species named on each page, under current names, historical names, banding codes, and OCR slips. Scored per page against the species index:
+
+| Pages | Count | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|
+| Held-out years (1936, 2018) | 57 | 0.918 | 0.972 | 0.944 |
+| Tuning years (1957, 1964, 1984) | 120 | 0.819 | 0.936 | 0.874 |
+| *The Flicker* (1936, 1957) | 45 | 0.620 | 0.958 | 0.753 |
+| *The Loon* (1964, 1984, 2018) | 132 | 0.908 | 0.947 | 0.927 |
+
+Note that the held-out score is mostly 2018, whose text is clean. I haven't yet sorted out how much of *The Flicker*'s low precision is tagger errors and how much is gaps in the index.
+
+### Article subjects
+
+`loon-subjects` asks Claude which tagged species each article is about. Over the 26 articles the index covers, precision is 0.913, recall 0.933, and F1 0.923. 24 of them are in tuning years and only 2 are held out, which is too few to report a held-out score yet.
+
+The first version did much worse: precision 0.349 over 14 articles, mostly because one 1984 article got 55 subject species where the index names one. Tying subjects to each article's headline and splitting notes printed under one heading fixed that (#8). That article now gets one subject, Lesser Black-backed Gull.
+
+The run sent 80 articles to `claude-haiku-5-5`, for 233,785 input and 40,819 output tokens. That's about $0.04 for the five issues, under a cent per issue.
+
 ## Status
 
 Early development.
@@ -88,11 +129,11 @@ Each document holds the chunk fields above, plus:
 | `section` | `seasonal_report` when the printed page falls in a range `seasonal_report_pages.jsonl` gives for that volume, `article` otherwise, `unknown` with no printed page |
 | `embedding` | the chunk text's vector, unit length, cosine similarity |
 
-`text` and `heading` match current and historical bird names alike: a search for "Long-tailed Duck" finds "Oldsquaw". The names come from `src/loon_graphrag/historical_names.txt` and from species in `clements.jsonl` whose `alpha` name differs from `bird_name`. Synonyms apply at search time, so a rerun of `loon-index` updates them without reindexing. To see a name's search terms:
+`text` and `heading` match current and historical bird names alike: a search for "Canada Jay" finds "Gray Jay". The names come from `src/loon_graphrag/historical_names.txt` and from species in `clements.jsonl` whose `alpha` name differs from `bird_name`. Synonyms apply at search time, so a rerun of `loon-index` updates them without reindexing. To see a name's search terms:
 
 ```sh
 curl -s localhost:9200/loon-chunks/_analyze -H 'content-type: application/json' \
-  -d '{"analyzer": "journal_search", "text": "Oldsquaw"}'
+  -d '{"analyzer": "journal_search", "text": "Gray Jay"}'
 ```
 
 The integration tests index synthetic chunks into the OpenSearch at `OPENSEARCH_URL` (default `http://localhost:9200`) and skip when it is unreachable.
@@ -105,7 +146,7 @@ The integration tests index synthetic chunks into the OpenSearch at `OPENSEARCH_
 uv sync --extra embed
 uv run loon-search "Roseate Spoonbill Bloomington"
 uv run loon-search "loons nesting on rafts" --years 1964-1990 --section article
-uv run loon-search "Oldsquaw" --journal "The Flicker" --size 5
+uv run loon-search "Gray Jay" --journal "The Loon" --size 5
 ```
 
 Each result reads `<rank>. *The Loon* Vol. 90, No. 4 (2018), p. 141 · <section>`, then the heading and up to two passages from the chunk. A chunk whose issue is unknown leaves out `No.`, and one with no printed page cites its PDF page.

@@ -15,7 +15,7 @@ from loon_graphrag.index import (
 from loon_graphrag.sections import Section
 
 CHUNKS = [
-    chunk_row("2018-4-p10-0", "Two Oldsquaw on Lake Superior at Duluth.", printed_page=150),
+    chunk_row("2018-4-p10-0", "A Gray Jay on Lake Superior at Duluth.", printed_page=150),
     chunk_row("2018-4-p2-0", "A Barn Owl nested in a silo.", printed_page=120),
     chunk_row("2018-4-p1-0", "Contents and notices.", printed_page=None),
 ]
@@ -134,8 +134,8 @@ def test_current_and_historical_names_analyze_alike_and_find_each_other(
     write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS)
     run(client, alias, chunk_dir, reference_dir, embedder)
 
-    assert tokens(client, alias, "Long-tailed Duck") == tokens(client, alias, "Oldsquaw")
-    assert text_hits(client, alias, "Long-tailed Duck") == ["2018-4-p10-0"]
+    assert tokens(client, alias, "Canada Jay") == tokens(client, alias, "Gray Jay")
+    assert text_hits(client, alias, "Canada Jay") == ["2018-4-p10-0"]
     assert text_hits(client, alias, "American Barn Owl") == ["2018-4-p2-0"]
 
 
@@ -147,7 +147,7 @@ def test_phrase_with_a_synonym_and_a_stop_word_finds_the_other_name(
     write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS)
     run(client, alias, chunk_dir, reference_dir, embedder)
 
-    phrase = "Long-tailed Duck on Lake Superior"
+    phrase = "Canada Jay on Lake Superior"
     assert text_hits(client, alias, phrase, "match_phrase") == ["2018-4-p10-0"]
 
 
@@ -166,7 +166,7 @@ def test_vector_search_finds_a_chunk_by_its_own_embedding(
 
 
 def test_ensure_index_replaces_changed_synonyms_in_place(client, alias, embedder):
-    ensure_index(client, alias, embedder, ["Oldsquaw, Long-tailed Duck"])
+    ensure_index(client, alias, embedder, ["Gray Jay, Canada Jay"])
     ensure_index(client, alias, embedder, ["Blue Goose, Snow Goose"])
 
     settings = client.indices.get_settings(index=alias)[f"{alias}-v1"]["settings"]["index"]

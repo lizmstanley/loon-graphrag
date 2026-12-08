@@ -31,7 +31,7 @@ def test_mapping_sizes_the_vector_to_the_model_and_names_it(embedder):
 
 @pytest.mark.parametrize("name", ["text", "heading"])
 def test_text_fields_add_synonyms_at_search_time_only(embedder, name):
-    body = index_body(embedder, ["Oldsquaw, Long-tailed Duck"])
+    body = index_body(embedder, ["Gray Jay, Canada Jay"])
     analyzers = body["settings"]["analysis"]["analyzer"]
     mapped = body["mappings"]["properties"][name]
     assert SYNONYM_FILTER not in analyzers[mapped["analyzer"]]["filter"]
@@ -40,7 +40,7 @@ def test_text_fields_add_synonyms_at_search_time_only(embedder, name):
 
 
 def test_synonym_filter_holds_the_rules(embedder):
-    rules = ["Oldsquaw, Long-tailed Duck", "Blue Goose, Snow Goose"]
+    rules = ["Gray Jay, Canada Jay", "Blue Goose, Snow Goose"]
     synonyms = index_body(embedder, rules)["settings"]["analysis"]["filter"][SYNONYM_FILTER]
     assert synonyms == {"type": "synonym_graph", "synonyms": rules}
 

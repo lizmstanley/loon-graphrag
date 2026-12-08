@@ -125,7 +125,7 @@ The `article_index` misses are typos and older spellings: "Gray-crowned Rosy Fin
 
 The `species_pages` misses are almost all group names: 41 of them, such as "Duck" (748 rows), "Warbler" (725), "Gull" (641), and "Blackbird" (234), 9,289 rows in all, used in every decade. The rest are "European Wigeon" (27 rows, 1942 to 1971) and 10 rows with a blank name. "European Wigeon" is the only historical name in `species_pages`, and the table switches to "Eurasian Wigeon" from 1983 on.
 
-So the indexes were normalized to current names by whoever maintains them. "American Barn Owl" is the current AOS name, in both `aou` and `clements`. The older names live in the journal text: "Oldsquaw", "Gray Jay", "Mew Gull", "Thayer's Gull", "Common Redpoll", "Hoary Redpoll", and "Northern Goshawk" are in neither checklist table. Some of the history is still visible in the data, though. `aou` keeps lumped species as forms ("Redpoll (Common)", "Redpoll (Hoary)", "Iceland Gull (Thayer's)"), and 195 of the 205 duplicate `species_pages` rows are Iceland Gull, which looks like Thayer's Gull and Iceland Gull rows renamed into one.
+So the indexes were normalized to current names by whoever maintains them. "American Barn Owl" is the current AOS name, in both `aou` and `clements`. The older names live in the journal text: "Gray Jay", "Mew Gull", "Thayer's Gull", "Common Redpoll", "Hoary Redpoll", and "Northern Goshawk" are in neither checklist table. Some of the history is still visible in the data, though. `aou` keeps lumped species as forms ("Redpoll (Common)", "Redpoll (Hoary)", "Iceland Gull (Thayer's)"), and 195 of the 205 duplicate `species_pages` rows are Iceland Gull, which looks like Thayer's Gull and Iceland Gull rows renamed into one.
 
 `aou.clements_name` is filled on every row. 2,191 of the values are found in `clements`; the 113 that aren't are hybrids written with "X", forms like "Brant (Black)", and "Western Cattle-Egret".
 
@@ -134,7 +134,7 @@ So the indexes were normalized to current names by whoever maintains them. "Amer
 Every name the loader sees, from any table or later from extraction, goes through the same steps, in order:
 
 1. **Curated synonym file.** A small checked-in file, one row per old name: the name, the relationship (`renamed`, `split`, `lumped`, `misspelling`), the current name or names it goes to, the name Minnesota usage resolves to, and a note with the source. Seeded from the unmatched lists above and the AOS supplements. Some example rows:
-   - "Oldsquaw" renamed to "Long-tailed Duck"; "Gray Jay" renamed to "Canada Jay"; "European Wigeon" renamed to "Eurasian Wigeon".
+   - "Gray Jay" renamed to "Canada Jay"; "Whistling Swan" renamed to "Tundra Swan"; "European Wigeon" renamed to "Eurasian Wigeon".
    - "Thayer's Gull" lumped into "Iceland Gull"; "Caribbean Coot" lumped into "American Coot"; "Common Redpoll" and "Hoary Redpoll" lumped into "Redpoll".
    - "Common Moorhen" split into "Common Gallinule" and "Eurasian Moorhen", resolving to "Common Gallinule" in Minnesota; "Northern Goshawk" split, resolving to "American Goshawk".
    - "Chestnut-collard Longspur" as a misspelling.
@@ -163,7 +163,7 @@ The question the evaluation answers: for a question about the journal, does sear
 | `seasonal-report` | `seasonal_report_pages` | "<season> <year> seasonal report" | first to last in the publication year's volume |
 | `species-season` | `seasonal_report_pages` and `species_pages` | "<species> <season> <year>" | `species_pages` pages for the species in the publication year that fall inside the report's range |
 
-`article` leaves out the Records Committee proceedings and any headline shared by more than one article, which leaves 3,493 headlines that identify one article. `species-year` and `species-season` use only names that resolve, and skip the group names. `historical-name` is the one that tests name resolution end to end: "Oldsquaw 1950" should find the same pages as "Long-tailed Duck 1950".
+`article` leaves out the Records Committee proceedings and any headline shared by more than one article, which leaves 3,493 headlines that identify one article. `species-year` and `species-season` use only names that resolve, and skip the group names. `historical-name` is the one that tests name resolution end to end: "Gray Jay 1990" should find the same pages as "Canada Jay 1990".
 
 ### What counts as correct
 

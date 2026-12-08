@@ -41,7 +41,7 @@ def test_reference_rules_pair_a_renamed_bird_with_its_earlier_name(tmp_path):
 
 def test_curated_rules_skip_comments_and_hold_two_names_each():
     rules = curated_rules()
-    assert "Oldsquaw, Long-tailed Duck" in rules
+    assert "Gray Jay, Canada Jay" in rules
     assert [rule for rule in rules if rule.startswith("#") or "," not in rule] == []
 
 
@@ -51,9 +51,9 @@ def test_curated_rules_leave_out_the_journal_name():
 
 
 def test_synonym_rules_keep_the_first_of_rules_differing_in_case(tmp_path):
-    write_jsonl(tmp_path / CLEMENTS, [clements_row("Long-tailed Duck", "OLDSQUAW")])
+    write_jsonl(tmp_path / CLEMENTS, [clements_row("Canada Jay", "JAY, GRAY")])
     rules = synonym_rules(tmp_path)
-    assert [rule for rule in rules if rule.casefold() == "oldsquaw, long-tailed duck"] == [
-        "Oldsquaw, Long-tailed Duck"
+    assert [rule for rule in rules if rule.casefold() == "gray jay, canada jay"] == [
+        "Gray Jay, Canada Jay"
     ]
     assert len(rules) == len(curated_rules())

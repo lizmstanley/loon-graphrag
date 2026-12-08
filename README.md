@@ -127,11 +127,11 @@ Each document holds the chunk fields above, plus:
 | `section` | `seasonal_report` when the printed page falls in a range `seasonal_report_pages.jsonl` gives for that volume, `article` otherwise, `unknown` with no printed page |
 | `embedding` | the chunk text's vector, unit length, cosine similarity |
 
-`text` and `heading` match current and historical bird names alike: a search for "Long-tailed Duck" finds "Oldsquaw". The names come from `src/loon_graphrag/historical_names.txt` and from species in `clements.jsonl` whose `alpha` name differs from `bird_name`. Synonyms apply at search time, so a rerun of `loon-index` updates them without reindexing. To see a name's search terms:
+`text` and `heading` match current and historical bird names alike: a search for "Canada Jay" finds "Gray Jay". The names come from `src/loon_graphrag/historical_names.txt` and from species in `clements.jsonl` whose `alpha` name differs from `bird_name`. Synonyms apply at search time, so a rerun of `loon-index` updates them without reindexing. To see a name's search terms:
 
 ```sh
 curl -s localhost:9200/loon-chunks/_analyze -H 'content-type: application/json' \
-  -d '{"analyzer": "journal_search", "text": "Oldsquaw"}'
+  -d '{"analyzer": "journal_search", "text": "Gray Jay"}'
 ```
 
 The integration tests index synthetic chunks into the OpenSearch at `OPENSEARCH_URL` (default `http://localhost:9200`) and skip when it is unreachable.
@@ -144,7 +144,7 @@ The integration tests index synthetic chunks into the OpenSearch at `OPENSEARCH_
 uv sync --extra embed
 uv run loon-search "Roseate Spoonbill Bloomington"
 uv run loon-search "loons nesting on rafts" --years 1964-1990 --section article
-uv run loon-search "Oldsquaw" --journal "The Flicker" --size 5
+uv run loon-search "Gray Jay" --journal "The Loon" --size 5
 ```
 
 Each result reads `<rank>. *The Loon* Vol. 90, No. 4 (2018), p. 141 · <section>`, then the heading and up to two passages from the chunk. A chunk whose issue is unknown leaves out `No.`, and one with no printed page cites its PDF page.

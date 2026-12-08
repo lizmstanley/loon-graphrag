@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence, Set
 from dataclasses import dataclass
 from enum import StrEnum
 
-from loon_graphrag.issue import IssueSource, JournalPdf, PageIssue
+from loon_graphrag.issue import Issue, IssueSource, PageIssue
 from loon_graphrag.pages import (
     PageSource,
     is_running_title,
@@ -121,7 +121,7 @@ def _normalized(text: str) -> str:
 
 
 def chunk_pdf(
-    pdf: JournalPdf,
+    pdf: Issue,
     pages: Sequence[Page],
     issues: Sequence[PageIssue],
 ) -> list[Chunk]:

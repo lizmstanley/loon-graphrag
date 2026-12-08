@@ -141,6 +141,11 @@ def test_render_cites_the_article_and_marks_each_page():
     assert text.index("[p. 142]") > text.index("Mallards swam") > text.index("[p. 141]")
 
 
+def test_render_leaves_out_an_unknown_issue():
+    unknown = Article("2018-p5-0", Issue(2018), "A Merlin Nest", 141, 141, (), ("Merlin",))
+    assert render(unknown).splitlines()[0] == "Journal: The Loon, volume 90 (2018)"
+
+
 def test_an_invalid_reply_is_retried_with_the_reason(tmp_path):
     client = FakeModelClient(reply(subject("Blue Jay")), MERLIN)
     answer = SubjectFinder(client, tmp_path).answer(article())

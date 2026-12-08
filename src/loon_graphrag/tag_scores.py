@@ -73,8 +73,8 @@ class Truth:
 @dataclass(frozen=True)
 class Predictions:
     """
-    @param pages: each page some chunk cites, and the issue that printed it. Only these
-        pages are scored.
+    @param pages: each page some chunk cites, and the issue that printed it, with no
+        issue number when the chunk has none. Only these pages are scored.
     @param unpaged_chunks: chunks with no printed page, which cannot be scored.
     @param index_pages: pages of the printed volume index, left out of scoring.
     """
@@ -169,7 +169,10 @@ def read_tags(tag_dir: Path) -> Predictions:
 def _tag_rows(path: Path) -> Iterator[TaggedChunk]:
     for line, row in read_rows(path):
         yield TaggedChunk(
-            issue=Issue(field(path, line, row, "year", int), field(path, line, row, "issue", int)),
+            issue=Issue(
+                field(path, line, row, "year", int),
+                optional_field(path, line, row, "issue", int),
+            ),
             printed_page=optional_field(path, line, row, "printed_page", int),
             heading=optional_field(path, line, row, "heading", str),
             species=[field(path, line, tag, "species", str) for tag in row.get("species", [])],
@@ -209,7 +212,8 @@ def _predictions(chunks: Iterable[TaggedChunk]) -> Predictions:
             unpaged += 1
             continue
         page = (chunk.issue.volume, chunk.printed_page)
-        pages[page] = chunk.issue
+        if chunk.issue.issue is not None or page not in pages:
+            pages[page] = chunk.issue
         if chunk.heading and is_printed_index(chunk.heading):
             index_pages.add(page)
         species.update((*page, name) for name in chunk.species)
@@ -360,7 +364,7 @@ def report(truth: Truth, predictions: Predictions, settings: TagSettings, top: i
         ("held-out years", lambda issue: issue.year not in settings.tune_years),
         ("The Flicker", lambda issue: issue.year < FIRST_LOON_YEAR),
         ("The Loon", lambda issue: issue.year >= FIRST_LOON_YEAR),
-        *((issue.slug, _is(issue)) for issue in sorted(set(pages.values()), key=_order)),
+        *((_label(issue), _is(issue)) for issue in sorted(set(pages.values()), key=_order)),
     ]
     lines = [
         f"{'subset':<16} {'pages':>5}  {'species P':>9} {'R':>5} {'F1':>5}  "
@@ -380,7 +384,11 @@ def _is(issue: Issue) -> Callable[[Issue], bool]:
 
 
 def _order(issue: Issue) -> tuple[int, int]:
-    return issue.year, issue.issue
+    return issue.year, issue.issue or 0
+
+
+def _label(issue: Issue) -> str:
+    return issue.slug if issue.issue is not None else f"{issue.year} no issue"
 
 
 def _score_line(label: str, pages: Set[PageKey], truth: Truth, predictions: Predictions) -> str:
@@ -395,7 +403,9 @@ def _score_line(label: str, pages: Set[PageKey], truth: Truth, predictions: Pred
 
 def _notes(truth: Truth, predictions: Predictions, offsets: Mapping[Issue, int]) -> list[str]:
     unresolved = ", ".join(f"{name} ({n})" for name, n in truth.unresolved.most_common())
-    shifts = ", ".join(f"{issue.slug} {offsets[issue]:+d}" for issue in sorted(offsets, key=_order))
+    shifts = ", ".join(
+        f"{_label(issue)} {offsets[issue]:+d}" for issue in sorted(offsets, key=_order)
+    )
     return [
         "",
         f"Index page minus printed page, per issue: {shifts}.",

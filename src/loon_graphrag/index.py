@@ -236,9 +236,10 @@ def index_chunk_file(
     embedder: Embedder,
 ) -> Counter[Section]:
     """
-    Index one issue's chunks, then delete that issue's documents whose chunk ids the
-    file no longer holds, as after a re-extraction that split pages differently.
+    Index one chunk file, then delete the documents from that file whose chunk ids it no
+    longer holds, as after a re-extraction that split pages differently.
 
+    @param issue: what the file holds, from its name.
     @returns the number of documents per section.
     @raises BulkIndexError: OpenSearch rejected a document.
     """
@@ -251,9 +252,14 @@ def index_chunk_file(
 
 
 def _delete_stale(client: OpenSearch, alias: str, issue: Issue, ids: Sequence[str]) -> None:
+    """
+    A chunk id starts with its file's name, `1957-p91-0` or `1957-3-p5-0`, so the prefix
+    keeps a year file's deletes off the issue files of that year and the reverse. The
+    issue field cannot: a year file's chunks carry several issues or none.
+    """
     stale = {
         "bool": {
-            "filter": [{"term": {"year": issue.year}}, {"term": {"issue": issue.issue}}],
+            "filter": {"prefix": {"id": f"{issue.slug}-p"}},
             "must_not": {"ids": {"values": list(ids)}},
         }
     }
@@ -275,7 +281,8 @@ def index_folder(
 
     @returns per chunk file as each one finishes: its path and documents per section.
     @raises FileNotFoundError: the folder holds no chunk files.
-    @raises IssueFileNameError: a chunk file is not named `<year>-<issue>.jsonl`.
+    @raises IssueFileNameError: a chunk file is not named `<year>.jsonl` or
+        `<year>-<issue>.jsonl`.
     """
     paths = sorted(chunk_dir.glob("*.jsonl"))
     if not paths:

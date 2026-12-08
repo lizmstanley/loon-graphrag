@@ -20,7 +20,7 @@ from loon_graphrag.chunks import (
     read_pages,
     table_markdown,
 )
-from loon_graphrag.issue import IssueSource, JournalPdf, PageIssue, pdf_from_path
+from loon_graphrag.issue import Issue, IssueSource, PageIssue, issue_from_path
 from loon_graphrag.pages import PageSource, resolve_printed_pages
 from loon_graphrag.year_issues import find_issues
 
@@ -59,13 +59,13 @@ def extract_folder(pdf_dir: Path, out_dir: Path) -> Iterator[Extracted]:
     @param out_dir: folder for the JSON Lines files; created if missing.
     @returns per PDF as each one finishes: its output.
     @raises NotADirectoryError: pdf_dir is not a folder.
-    @raises PdfFileNameError: a PDF is named neither way.
+    @raises IssueFileNameError: a PDF is named neither way.
     @raises ExtractDependencyError: Docling is not installed.
     """
     if not pdf_dir.is_dir():
         raise NotADirectoryError(f"extract: not a folder: {pdf_dir}")
     paths = sorted(pdf_dir.glob("*.pdf"))
-    pdfs = [pdf_from_path(path) for path in paths]
+    pdfs = [issue_from_path(path) for path in paths]
     converter = _converter()
     out_dir.mkdir(parents=True, exist_ok=True)
     for path, pdf in zip(paths, pdfs, strict=True):
@@ -80,7 +80,7 @@ def extract_folder(pdf_dir: Path, out_dir: Path) -> Iterator[Extracted]:
         )
 
 
-def _page_issues(pdf: JournalPdf, pages: Sequence[Sequence[PageItem]]) -> list[PageIssue]:
+def _page_issues(pdf: Issue, pages: Sequence[Sequence[PageItem]]) -> list[PageIssue]:
     """Per page, its issue: from the file name for an issue PDF, else from the pages."""
     if pdf.issue is None:
         return find_issues(pages, pdf.volume)

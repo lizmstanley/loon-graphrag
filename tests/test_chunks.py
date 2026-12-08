@@ -12,13 +12,13 @@ from loon_graphrag.chunks import (
     split_table,
     table_markdown,
 )
-from loon_graphrag.issue import IssueSource, JournalPdf, PageIssue
+from loon_graphrag.issue import Issue, IssueSource, PageIssue
 from loon_graphrag.pages import PageSource
 
 HEADING = BlockKind.HEADING
 TEXT = BlockKind.TEXT
 TABLE = BlockKind.TABLE
-PDF = JournalPdf(year=1957, issue=3)
+PDF = Issue(year=1957, issue=3)
 
 
 def text(value: str) -> Block:
@@ -115,7 +115,7 @@ def test_chunk_carries_issue_and_page_citation():
 def test_year_pdf_chunk_takes_its_page_issue_or_none():
     pages = [Page(1, 1, (text("A"),)), Page(2, None, (text("B"),))]
     issues = [PageIssue(1, IssueSource.FRONT_MATTER, 0), PageIssue(None, IssueSource.NONE, None)]
-    chunks = chunk_pdf(JournalPdf(year=2018), pages, issues)
+    chunks = chunk_pdf(Issue(year=2018), pages, issues)
     assert [(c.id, c.issue, c.issue_source) for c in chunks] == [
         ("2018-p1-0", 1, IssueSource.FRONT_MATTER),
         ("2018-p2-0", None, IssueSource.NONE),
@@ -124,7 +124,7 @@ def test_year_pdf_chunk_takes_its_page_issue_or_none():
 
 def test_year_and_issue_pdf_chunk_ids_differ_for_the_same_page():
     pages = [Page(1, 1, (text("A"),))]
-    year_chunks = chunk_pdf(JournalPdf(year=1957), pages, [PageIssue(3, IssueSource.BOUNDARY, 0)])
+    year_chunks = chunk_pdf(Issue(year=1957), pages, [PageIssue(3, IssueSource.BOUNDARY, 0)])
     assert [c.id for c in year_chunks] == ["1957-p1-0"]
     assert [c.id for c in chunk(pages)] == ["1957-3-p1-0"]
 
@@ -172,7 +172,7 @@ def test_heading_carries_to_next_page_but_chunk_does_not():
 def test_heading_does_not_carry_into_the_next_issue():
     pages = [Page(1, 1, (heading("Notes of Interest"), text("A."))), Page(2, 2, (text("B."),))]
     issues = [PageIssue(None, IssueSource.NONE, 0), PageIssue(None, IssueSource.NONE, 1)]
-    chunks = chunk_pdf(JournalPdf(year=1957), pages, issues)
+    chunks = chunk_pdf(Issue(year=1957), pages, issues)
     assert [c.heading for c in chunks] == ["Notes of Interest", None]
 
 

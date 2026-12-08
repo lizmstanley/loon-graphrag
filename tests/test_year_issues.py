@@ -174,6 +174,54 @@ def test_stray_date_on_the_first_dated_page_is_ignored():
     assert numbers(pages) == [None, None, None, 2, 2, 2]
 
 
+def test_one_dated_page_in_the_first_issue_still_ends_it():
+    pages = [
+        page("VOLUME 90 NUMBER 1"),
+        *dated("Spring", 1),
+        *dated("Summer", 2),
+        page("VOLUME 90 NUMBER 2", header="Summer 2018 4"),
+        *dated("Summer", 1),
+    ]
+    assert numbers(pages) == [1, 1, 2, 2, 2, 2]
+
+
+def test_one_dated_page_in_an_opening_winter_issue_still_ends_it():
+    pages = [
+        page("VOLUME 90 NUMBER 1"),
+        *dated("Winter", 1),
+        *dated("Spring", 2),
+        page("VOLUME 90 NUMBER 2", header="Spring 2018 4"),
+        *dated("Spring", 1),
+    ]
+    assert numbers(pages) == [1, 1, 2, 2, 2, 2]
+
+
+@pytest.mark.parametrize(("before", "last"), [("Summer", "Fall"), ("Fall", "Winter")])
+def test_one_dated_page_in_the_last_issue_still_starts_it(before, last):
+    pages = [*dated("Spring", 2), *dated(before, 2), *dated(last, 1)]
+    assert [p.part for p in find_issues(pages, VOLUME)] == [0, 0, 1, 1, 2]
+
+
+def test_stray_date_a_quarter_before_the_last_issue_is_ignored():
+    pages = [*dated("Spring", 2), *dated("Fall", 2), *dated("Summer", 1)]
+    assert [p.part for p in find_issues(pages, VOLUME)] == [0, 0, 1, 1, 1]
+
+
+def test_stray_date_a_month_off_on_the_first_dated_page_is_ignored():
+    def issue(number, month, count):
+        return [page(f"VOLUME 90 NUMBER {number}"), *dated(month, count)]
+
+    pages = [
+        page("VOLUME 90 NUMBER 1"),
+        page(header="March 2018 2"),
+        *dated("April", 2),
+        *issue(2, "June", 2),
+        *issue(3, "September", 2),
+        *issue(4, "December", 2),
+    ]
+    assert numbers(pages) == [1, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4]
+
+
 def test_parts_count_issues_and_skip_pages_between_them():
     pages = [*dated("Spring", 2), page(), *dated("Fall", 2), page(), *dated("Winter", 2)]
     assert [p.part for p in find_issues(pages, VOLUME)] == [0, 0, None, 1, 1, None, 2, 2]

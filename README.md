@@ -79,7 +79,7 @@ uv run loon-index                       # data/chunks; or loon-index <folder>
 uv run loon-index --model <name>        # another sentence-transformers model
 ```
 
-The first run downloads the model, `BAAI/bge-small-en-v1.5` by default (384 dimensions). `loon-index` creates the `loon-chunks-v1` index behind the `loon-chunks` alias if it is missing, then indexes each chunk under its chunk ID, so a rerun replaces documents in place. It deletes an issue's documents whose IDs its chunk file no longer holds. It logs documents per issue and section. The index records its model, and `loon-index` stops when `--model` names another one: delete `loon-chunks-v1` and run it again to switch.
+The first run downloads the model, `BAAI/bge-small-en-v1.5` by default (384 dimensions). `loon-index` creates the `loon-chunks-v1` index behind the `loon-chunks` alias if it is missing, then indexes each chunk under its chunk ID, so a rerun replaces documents in place. It deletes a chunk file's documents whose IDs the file no longer holds, matching on the chunk ID's file-name prefix, so a year file and an issue file of the same year never delete each other's documents. It logs documents per chunk file and section. The index records its model, and `loon-index` stops when `--model` names another one: delete `loon-chunks-v1` and run it again to switch.
 
 Each document holds the chunk fields above, plus:
 
@@ -130,7 +130,7 @@ Python code calls `loon_graphrag.search.search(client, embedder, query, filters)
 
 ## Tag species on each chunk
 
-`loon-tag` reads the chunk files and writes, for each chunk, the bird species it mentions to `data/tags/<year>-<issue>.jsonl`. It reads `aou.jsonl` and `clements.jsonl` from `data/reference/` for the names, and never the species index, so tagging works without it.
+`loon-tag` reads the chunk files and writes, for each chunk, the bird species it mentions to a tag file of the same name in `data/tags/`. It reads `aou.jsonl` and `clements.jsonl` from `data/reference/` for the names, and never the species index, so tagging works without it.
 
 ```sh
 uv run loon-tag                         # data/chunks to data/tags
@@ -171,7 +171,7 @@ uv run loon-tag-score --tune            # tune on data/chunks and rewrite tag_se
 uv run loon-tag                         # then tag again with the new settings
 ```
 
-It prints precision, recall, and F1 for species and for groups, for all pages, the tuning years, the held-out years, each journal, and each issue. Then it lists the species most often missed or extra, and the pages with the most disagreements.
+It prints precision, recall, and F1 for species and for groups, for all pages, the tuning years, the held-out years, each journal, and each issue. Pages from chunks with no issue are scored together per year, as `<year> no issue`. Then it lists the species most often missed or extra, and the pages with the most disagreements.
 
 - Index names resolve the same way tags do, so a renamed species still matches. Group headings in the index ("Duck") score against group tags only.
 - Rows with year 0 and rows with no name are left out and counted, as are index names that resolve to nothing.
@@ -180,7 +180,7 @@ It prints precision, recall, and F1 for species and for groups, for all pages, t
 
 ## Decide which species each article is about
 
-A species tag says a chunk names a bird. It can't tell the subject of a two-paragraph note documenting a first state record from a name in a list of other birds seen. `loon-subjects` groups each issue's chunks into its articles and notes, then asks a Claude model which tagged species each one is about and what kind of record it reports.
+A species tag says a chunk names a bird. It can't tell the subject of a two-paragraph note documenting a first state record from a name in a list of other birds seen. `loon-subjects` groups each chunk file's chunks into its articles and notes, never running one across two issues, then asks a Claude model which tagged species each one is about and what kind of record it reports.
 
 ```sh
 uv sync --extra model
@@ -198,12 +198,12 @@ Notes printed under one section heading, with their titles inline in the text, f
 
 An article's candidates are the species tagged on its chunks. The model sees the citation, heading, candidates, and text, with a marker at each printed page, and must choose subjects from the candidates. An article with no candidates isn't sent. The reply must follow a JSON schema, and is checked again in code. An invalid reply is sent back with the reason, up to 3 attempts.
 
-Each line of `data/subjects/<year>-<issue>.jsonl` holds one article:
+Each line of `data/subjects/<year>.jsonl` or `data/subjects/<year>-<issue>.jsonl`, named after its chunk file, holds one article:
 
 | Field | Meaning |
 |---|---|
 | `article_id` | the ID of its first chunk |
-| `year`, `volume`, `issue`, `first_page`, `last_page`, `heading` | its citation |
+| `year`, `volume`, `issue`, `first_page`, `last_page`, `heading` | its citation; `issue` is null when unknown |
 | `chunk_ids`, `candidates` | its chunks and the species tagged on them |
 | `status` | `answered`; `no_candidates`, not sent; or `failed`, with the last `error` |
 | `subjects` | per subject species, the `page` where its text starts, its `record_kinds`, and the `counties` the text names |
@@ -213,7 +213,7 @@ A record kind is one of `first_state_record`, `rare_record`, `nesting`, `unusual
 
 Each valid reply is cached in `data/model_cache/`, keyed by a hash of the model and everything the request sends, so a rerun pays only for articles that changed. The command exits non-zero when an article got no valid reply. Run it again to retry those.
 
-The log prints, per issue, the articles sent, the tokens, and the cost in dollars, both for this run and with no cache. The default model, `claude-haiku-5-5`, costs $0.10 per million input tokens and $0.50 per million output tokens. `--dry-run` prints the characters each issue would send, about 4 to a token. The five sample issues send 48 articles and about 350,000 characters, about 125,000 input tokens with the instructions. At an assumed 1,000 output tokens per article, thinking included, that is about a cent per issue, or a few dollars for the whole archive. This is an estimate from the dry run, not a measured cost.
+The log prints, per chunk file, the articles sent, the tokens, and the cost in dollars, both for this run and with no cache. The default model, `claude-haiku-5-5`, costs $0.10 per million input tokens and $0.50 per million output tokens. `--dry-run` prints the characters each issue would send, about 4 to a token. The five sample issues send 48 articles and about 350,000 characters, about 125,000 input tokens with the instructions. At an assumed 1,000 output tokens per article, thinking included, that is about a cent per issue, or a few dollars for the whole archive. This is an estimate from the dry run, not a measured cost.
 
 `--examples <file>` shows the model worked examples before each article. Each line holds an article's `year`, `issue`, `heading`, `first_page`, `last_page`, `candidates`, and `text`, and the `answer` it should get, as `{"subjects": [...]}`. Examples come only from tuning years, and the command refuses one from a held-out year, so the held-out score never sees its own answers. The file holds journal text, so keep it under `data/`.
 

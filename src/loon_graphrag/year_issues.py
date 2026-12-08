@@ -21,6 +21,17 @@ _ISSUE_DATE = re.compile(
     re.IGNORECASE,
 )
 _AUTUMN = "aut"
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_DATE_RANK = {
+    **{month: rank for rank, month in enumerate(_MONTHS)},
+    "spr": _MONTHS.index("apr"),
+    "sum": _MONTHS.index("jul"),
+    "fal": _MONTHS.index("oct"),
+}
+_WINTER = "win"
+_OPENING_WINTER = _MONTHS.index("jan")
+_CLOSING_WINTER = _MONTHS.index("dec")
+_QUARTER_MONTHS = range(2, 5)
 
 
 @dataclass
@@ -127,17 +138,41 @@ def _drop_stray_dates(dates: Sequence[str | None]) -> list[str | None]:
     Drop a date that differs from its two nearest dates when those agree: a misread or a
     date in body text the layout model marked as furniture. The nearest dates are the
     ones on both sides, or the next two for the first and last dated pages.
+
+    The first or last dated page may be the only dated page of its issue, so its date
+    stays when it falls one quarter from the next two: before them for the first, after
+    them for the last.
     """
     dated = [i for i, d in enumerate(dates) if d is not None]
     cleaned = list(dates)
     for k, i in enumerate(dated):
         if 0 < k < len(dated) - 1:
             nearest = [dated[k - 1], dated[k + 1]]
+            is_own_issue = False
+        elif k == 0:
+            nearest = dated[k + 1 : k + 3]
+            is_own_issue = bool(nearest) and _is_next_issue(
+                dates[i], dates[nearest[0]], _OPENING_WINTER
+            )
         else:
-            nearest = dated[k + 1 : k + 3] if k == 0 else dated[max(k - 2, 0) : k]
-        if len(nearest) == 2 and dates[nearest[0]] == dates[nearest[1]] != dates[i]:
+            nearest = dated[max(k - 2, 0) : k]
+            is_own_issue = _is_next_issue(dates[nearest[-1]], dates[i], _CLOSING_WINTER)
+        is_stray = len(nearest) == 2 and dates[nearest[0]] == dates[nearest[1]] != dates[i]
+        if is_stray and not is_own_issue:
             cleaned[i] = None
     return cleaned
+
+
+def _is_next_issue(earlier: str | None, later: str | None, winter: int) -> bool:
+    """
+    Whether `later` falls one quarter after `earlier`, give or take a month.
+
+    @param winter: the month Winter stands for; it can open or close a volume.
+    """
+    rank = {**_DATE_RANK, _WINTER: winter}
+    if earlier not in rank or later not in rank:
+        return False
+    return rank[later] - rank[earlier] in _QUARTER_MONTHS
 
 
 def _segments(numbers: Sequence[int | None], dates: Sequence[str | None]) -> list[_Segment]:

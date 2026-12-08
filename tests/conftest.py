@@ -1,10 +1,20 @@
 import hashlib
 import json
 import math
+import os
+import uuid
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 import pytest
+from opensearchpy import OpenSearch
+from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
+
+from loon_graphrag.index import search_pipeline_name
+from loon_graphrag.sections import SEASONAL_REPORT_PAGES
+from loon_graphrag.synonyms import CLEMENTS
+
+OPENSEARCH_URL = os.environ.get("OPENSEARCH_URL", "http://localhost:9200")
 
 
 class FakeEmbedder:
@@ -52,3 +62,40 @@ def chunk_row(chunk_id: str, text: str, *, year=2018, issue=4, printed_page=150)
         "kind": "text",
         "text": text,
     }
+
+
+@pytest.fixture(scope="module")
+def client():
+    """The OpenSearch at $OPENSEARCH_URL. Skips the test when it is unreachable, except
+    under CI, where the workflow starts one."""
+    client = OpenSearch(hosts=[OPENSEARCH_URL], timeout=30)
+    try:
+        client.info()
+    except OpenSearchConnectionError:
+        if os.environ.get("CI"):
+            raise
+        pytest.skip(f"OpenSearch is unreachable at {OPENSEARCH_URL}")
+    return client
+
+
+@pytest.fixture
+def alias(client):
+    name = f"loon-test-{uuid.uuid4().hex[:8]}"
+    yield name
+    client.indices.delete(index=f"{name}-v1", ignore_unavailable=True)
+    client.search_pipeline.delete(id=search_pipeline_name(name), ignore=404)
+
+
+@pytest.fixture
+def reference_dir(tmp_path):
+    folder = tmp_path / "reference"
+    folder.mkdir()
+    write_jsonl(
+        folder / SEASONAL_REPORT_PAGES,
+        [{"year": 2018, "season": "Spring", "issue": 2018, "first": 148, "last": 184}],
+    )
+    write_jsonl(
+        folder / CLEMENTS,
+        [{"bird_name": "American Barn Owl", "alpha": "Owl, Barn", "family": "Barn-Owls"}],
+    )
+    return folder

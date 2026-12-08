@@ -93,6 +93,13 @@ def test_chunk_documents_reject_a_missing_field(tmp_path):
         list(chunk_documents(path, SEASONAL))
 
 
+@pytest.mark.parametrize("text", ["", "  \n"], ids=["empty", "whitespace"])
+def test_chunk_documents_reject_blank_text(tmp_path, text):
+    path = write_jsonl(tmp_path / "2018-4.jsonl", [chunk_row("a", text)])
+    with pytest.raises(JsonlFieldError, match="field 'text'"):
+        list(chunk_documents(path, SEASONAL))
+
+
 def test_bulk_actions_embed_in_batches_and_key_by_chunk_id(embedder):
     documents = [{"id": f"c{n}", "text": f"text {n}"} for n in range(3)]
     actions = list(bulk_actions("loon-chunks", documents, embedder, batch_size=2))

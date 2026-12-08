@@ -1,0 +1,241 @@
+"""Hybrid keyword and vector search over the journal chunks, with page citations."""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from loon_graphrag.embed import Embedder, SentenceTransformerEmbedder
+from loon_graphrag.fetch import year_range
+from loon_graphrag.index import (
+    DEFAULT_ALIAS,
+    DEFAULT_URL,
+    indexed_model,
+    search_pipeline_name,
+)
+from loon_graphrag.issue import FLICKER, LOON
+from loon_graphrag.sections import Section
+
+if TYPE_CHECKING:
+    from opensearchpy import OpenSearch
+
+DEFAULT_SIZE = 10
+MAX_SIZE = 100
+HIGHLIGHT_START = "**"
+HIGHLIGHT_END = "**"
+FRAGMENT_SEPARATOR = " … "
+RESULT_FIELDS = (
+    "journal",
+    "year",
+    "volume",
+    "issue",
+    "pdf_page",
+    "printed_page",
+    "section",
+    "heading",
+)
+
+
+class SearchQueryError(ValueError):
+    """search: the query text is blank."""
+
+    def __init__(self) -> None:
+        super().__init__("search: the query is blank")
+
+
+class SearchSizeError(ValueError):
+    """search: the result count is outside 1 to MAX_SIZE."""
+
+    def __init__(self, size: int) -> None:
+        super().__init__(f"search: result count must be 1 to {MAX_SIZE}, got {size}")
+        self.size = size
+
+
+class SearchYearsError(ValueError):
+    """search: the year range holds no years."""
+
+    def __init__(self, years: range) -> None:
+        super().__init__(f"search: the year range is empty: {years.start} to {years.stop - 1}")
+        self.years = years
+
+
+@dataclass(frozen=True)
+class SearchFilters:
+    years: range | None = None
+    journal: str | None = None
+    section: Section | None = None
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    id: str
+    journal: str
+    year: int
+    volume: int
+    issue: int
+    pdf_page: int
+    printed_page: int | None
+    section: Section
+    heading: str | None
+    passage: str
+    score: float
+
+    @property
+    def citation(self) -> str:
+        return format_citation(self)
+
+
+def format_citation(result: SearchResult) -> str:
+    """
+    `*The Loon* Vol. 90, No. 4 (2018), p. 141`, in Markdown. A chunk with no printed
+    page number cites its PDF page instead.
+    """
+    page = f"p. {result.printed_page}" if result.printed_page else f"PDF p. {result.pdf_page}"
+    return f"*{result.journal}* Vol. {result.volume}, No. {result.issue} ({result.year}), {page}"
+
+
+def search_body(
+    query: str, vector: Sequence[float], filters: SearchFilters, size: int
+) -> dict[str, Any]:
+    """
+    A hybrid query: a fuzzy keyword match on the text and heading, so OCR misreads one
+    or two letters off still match, and a k-NN match on the query's embedding. Each
+    applies the filters itself, so both lists hold `size` matching chunks to fuse.
+    """
+    clauses = _filter_clauses(filters)
+    keyword = {
+        "bool": {
+            "must": {
+                "multi_match": {"query": query, "fields": ["text", "heading"], "fuzziness": "AUTO"}
+            },
+            "filter": clauses,
+        }
+    }
+    knn: dict[str, Any] = {"vector": list(vector), "k": size}
+    if clauses:
+        knn["filter"] = {"bool": {"filter": clauses}}
+    return {
+        "size": size,
+        "_source": list(RESULT_FIELDS),
+        "query": {"hybrid": {"queries": [keyword, {"knn": {"embedding": knn}}]}},
+        "highlight": {
+            "pre_tags": [HIGHLIGHT_START],
+            "post_tags": [HIGHLIGHT_END],
+            "fields": {
+                "text": {"fragment_size": 200, "number_of_fragments": 2, "no_match_size": 300}
+            },
+        },
+    }
+
+
+def _filter_clauses(filters: SearchFilters) -> list[dict[str, Any]]:
+    clauses: list[dict[str, Any]] = []
+    if filters.years is not None:
+        last = filters.years.stop - 1
+        clauses.append({"range": {"year": {"gte": filters.years.start, "lte": last}}})
+    if filters.journal is not None:
+        clauses.append({"term": {"journal": filters.journal}})
+    if filters.section is not None:
+        clauses.append({"term": {"section": filters.section.value}})
+    return clauses
+
+
+def result_from_hit(hit: dict[str, Any]) -> SearchResult:
+    source = hit["_source"]
+    return SearchResult(
+        id=hit["_id"],
+        journal=source["journal"],
+        year=source["year"],
+        volume=source["volume"],
+        issue=source["issue"],
+        pdf_page=source["pdf_page"],
+        printed_page=source["printed_page"],
+        section=Section(source["section"]),
+        heading=source["heading"],
+        passage=FRAGMENT_SEPARATOR.join(hit["highlight"]["text"]),
+        score=hit["_score"],
+    )
+
+
+def check_input(query: str, filters: SearchFilters, size: int) -> None:
+    """
+    @raises SearchQueryError: the query is blank.
+    @raises SearchSizeError: `size` is below 1 or above MAX_SIZE.
+    @raises SearchYearsError: the filter's year range is empty.
+    """
+    if not query.strip():
+        raise SearchQueryError()
+    if not 1 <= size <= MAX_SIZE:
+        raise SearchSizeError(size)
+    if filters.years is not None and not filters.years:
+        raise SearchYearsError(filters.years)
+
+
+def search(
+    client: OpenSearch,
+    embedder: Embedder,
+    query: str,
+    filters: SearchFilters | None = None,
+    *,
+    alias: str = DEFAULT_ALIAS,
+    size: int = DEFAULT_SIZE,
+) -> list[SearchResult]:
+    """
+    Rank chunks by reciprocal rank fusion of keyword and vector results, in the search
+    pipeline `loon-index` creates.
+
+    @param embedder: the model the index was built with, as `indexed_model` names it.
+    @returns up to `size` results, best first.
+    @raises SearchQueryError, SearchSizeError, SearchYearsError: as `check_input`.
+    """
+    filters = filters or SearchFilters()
+    check_input(query, filters, size)
+    [vector] = embedder.embed([query])
+    response = client.search(
+        index=alias,
+        body=search_body(query, vector, filters, size),
+        search_pipeline=search_pipeline_name(alias),
+    )
+    return [result_from_hit(hit) for hit in response["hits"]["hits"]]
+
+
+def format_result(rank: int, result: SearchResult) -> str:
+    lines = [f"{rank}. {result.citation} · {result.section}"]
+    if result.heading:
+        lines.append(f"   {result.heading}")
+    lines.append(f"   {result.passage}")
+    return "\n".join(lines)
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    from opensearchpy import OpenSearch
+
+    parser = argparse.ArgumentParser(
+        prog="loon-search", description="Search the indexed journal chunks."
+    )
+    parser.add_argument("query", help="words to search for")
+    parser.add_argument("--years", type=year_range, help="a year or range: 1957, 1950-1959")
+    parser.add_argument("--journal", choices=[FLICKER, LOON])
+    parser.add_argument("--section", type=Section, choices=list(Section))
+    parser.add_argument("--size", type=int, default=DEFAULT_SIZE, help="results to show")
+    parser.add_argument("--url", default=DEFAULT_URL, help="OpenSearch URL")
+    parser.add_argument("--index", default=DEFAULT_ALIAS, help="index alias")
+    args = parser.parse_args(argv)
+    filters = SearchFilters(years=args.years, journal=args.journal, section=args.section)
+    try:
+        check_input(args.query, filters, args.size)
+    except (SearchQueryError, SearchSizeError) as err:
+        parser.error(str(err))
+    client = OpenSearch(hosts=[args.url], timeout=60)
+    embedder = SentenceTransformerEmbedder(indexed_model(client, args.index))
+    results = search(client, embedder, args.query, filters, alias=args.index, size=args.size)
+    if not results:
+        print("No results.")
+        return
+    print("\n\n".join(format_result(rank, result) for rank, result in enumerate(results, 1)))
+
+
+if __name__ == "__main__":
+    main()

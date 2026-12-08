@@ -6,6 +6,8 @@ from pathlib import Path
 
 FIRST_LOON_YEAR = 1964
 FIRST_VOLUME_YEAR = 1929
+FLICKER = "The Flicker"
+LOON = "The Loon"
 
 _FILE_NAME = re.compile(r"(?P<year>\d{4})-(?P<issue>\d{1,2})")
 
@@ -25,7 +27,7 @@ class Issue:
 
     @property
     def journal(self) -> str:
-        return "The Loon" if self.year >= FIRST_LOON_YEAR else "The Flicker"
+        return LOON if self.year >= FIRST_LOON_YEAR else FLICKER
 
     @property
     def volume(self) -> int:

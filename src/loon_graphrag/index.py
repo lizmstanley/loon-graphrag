@@ -160,6 +160,12 @@ def ensure_index(
         logger.info("%s: updated %d synonym rules", index, len(synonyms))
 
 
+def indexed_model(client: OpenSearch, alias: str) -> str:
+    """The embedding model the index behind the alias was built with."""
+    [mapping] = client.indices.get_mapping(index=alias).values()
+    return mapping["mappings"]["_meta"]["embedding_model"]
+
+
 def _model_label(model_name: str | None, dimension: int) -> str:
     return f"{model_name} ({dimension} dimensions)"
 
@@ -174,17 +180,36 @@ def _replace_synonyms(client: OpenSearch, index: str, synonyms: Sequence[str]) -
         client.indices.open(index=index, wait_for_active_shards="all")
 
 
+def search_pipeline_name(alias: str) -> str:
+    return f"{alias}-hybrid"
+
+
+def ensure_search_pipeline(client: OpenSearch, alias: str) -> None:
+    """
+    Write the search pipeline that fuses a hybrid query's keyword and vector results by
+    reciprocal rank fusion. A put replaces the pipeline, so a rerun keeps it current.
+    """
+    rrf = {"score-ranker-processor": {"combination": {"technique": "rrf"}}}
+    body = {
+        "description": f"Reciprocal rank fusion of keyword and vector results on {alias}",
+        "phase_results_processors": [rrf],
+    }
+    client.search_pipeline.put(id=search_pipeline_name(alias), body=body)
+
+
 def chunk_documents(path: Path, seasonal: SeasonalPages) -> Iterator[Row]:
     """
     @param path: a chunk file written by `loon-extract`.
     @returns each chunk's fields plus its section label.
-    @raises JsonlFieldError: a chunk lacks a field, or its year or printed page is not
-        an integer.
+    @raises JsonlFieldError: a chunk lacks a field, its text is blank, or its year or
+        printed page is not an integer.
     """
     for line, row in read_rows(path):
         missing = [name for name in CHUNK_FIELDS if name not in row]
         if missing:
             raise JsonlFieldError(path, line, missing[0])
+        if not field(path, line, row, "text", str).strip():
+            raise JsonlFieldError(path, line, "text")
         year = field(path, line, row, "year", int)
         printed_page = optional_field(path, line, row, "printed_page", int)
         section = section_of(year, printed_page, seasonal)
@@ -245,7 +270,8 @@ def index_folder(
     embedder: Embedder,
 ) -> Iterator[tuple[Path, Counter[Section]]]:
     """
-    Create or update the index, then index every chunk file in the folder.
+    Create or update the index and its search pipeline, then index every chunk file in
+    the folder.
 
     @returns per chunk file as each one finishes: its path and documents per section.
     @raises FileNotFoundError: the folder holds no chunk files.
@@ -257,6 +283,7 @@ def index_folder(
     issues = [issue_from_path(path, ".jsonl") for path in paths]
     seasonal = load_seasonal_pages(reference_dir)
     ensure_index(client, alias, embedder, synonym_rules(reference_dir))
+    ensure_search_pipeline(client, alias)
     for path, issue in zip(paths, issues, strict=True):
         yield path, index_chunk_file(client, alias, issue, path, seasonal, embedder)
     client.indices.refresh(index=alias)

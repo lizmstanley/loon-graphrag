@@ -1,0 +1,89 @@
+"""Searches synthetic chunks in the OpenSearch at $OPENSEARCH_URL (default
+http://localhost:9200). Skipped when it is unreachable, except under CI, where the
+workflow starts one."""
+
+import pytest
+from conftest import chunk_row, write_jsonl
+
+from loon_graphrag.index import index_folder, indexed_model
+from loon_graphrag.search import SearchFilters, search
+from loon_graphrag.sections import Section
+
+SPOONBILL = "A Roseate Spoonbill fed in a pond in Bloomington."
+OLDSQUAW = "Two Oldsquaw on Lake Superior at Duluth."
+CHUNKS = [
+    chunk_row("2018-4-p10-0", SPOONBILL, printed_page=150),
+    chunk_row("2018-4-p2-0", OLDSQUAW, printed_page=120),
+    {
+        **chunk_row("1957-3-p4-0", "Loons nested on Koochiching lakes.", year=1957, issue=3),
+        "journal": "The Flicker",
+    },
+]
+RRF_RANK_CONSTANT = 60
+
+
+@pytest.fixture
+def indexed(client, alias, tmp_path, reference_dir, embedder):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS[:2])
+    write_jsonl(chunk_dir / "1957-3.jsonl", CHUNKS[2:])
+    for _ in index_folder(client, alias, chunk_dir, reference_dir, embedder):
+        pass
+    return alias
+
+
+def ids(results):
+    return [result.id for result in results]
+
+
+def test_first_in_both_lists_scores_the_fused_rank_of_one_twice(client, indexed, embedder):
+    [top, *_] = search(client, embedder, SPOONBILL, alias=indexed)
+    assert top.id == "2018-4-p10-0"
+    assert top.score == pytest.approx(2 / (RRF_RANK_CONSTANT + 1))
+
+
+def test_misspelled_words_still_match_and_are_highlighted(client, indexed, embedder):
+    [top, *_] = search(client, embedder, "Rosate Spoonbil Blomington", alias=indexed)
+    assert top.id == "2018-4-p10-0"
+    assert "**Roseate**" in top.passage
+    assert "**Bloomington**" in top.passage
+
+
+def test_current_name_finds_the_historical_name(client, indexed, embedder):
+    [top, *_] = search(client, embedder, "Long-tailed Duck", alias=indexed)
+    assert top.id == "2018-4-p2-0"
+    assert "**Oldsquaw**" in top.passage
+
+
+def test_result_carries_its_citation(client, indexed, embedder):
+    [top, *_] = search(client, embedder, "Koochiching", alias=indexed)
+    assert top.citation == "*The Flicker* Vol. 29, No. 3 (1957), p. 150"
+    assert top.section is Section.ARTICLE
+
+
+@pytest.mark.parametrize(
+    ("filters", "expected"),
+    [
+        pytest.param(SearchFilters(years=range(1950, 1960)), ["1957-3-p4-0"], id="years"),
+        pytest.param(
+            SearchFilters(journal="The Loon"), ["2018-4-p10-0", "2018-4-p2-0"], id="journal"
+        ),
+        pytest.param(
+            SearchFilters(section=Section.SEASONAL_REPORT), ["2018-4-p10-0"], id="section"
+        ),
+    ],
+)
+def test_filters_limit_both_keyword_and_vector_results(
+    client, indexed, embedder, filters, expected
+):
+    results = search(client, embedder, "Koochiching loons", filters, alias=indexed)
+    assert sorted(ids(results)) == expected
+
+
+def test_size_caps_the_results(client, indexed, embedder):
+    assert len(search(client, embedder, "loons", alias=indexed, size=1)) == 1
+
+
+def test_indexed_model_names_the_model_the_index_was_built_with(client, indexed, embedder):
+    assert indexed_model(client, indexed) == embedder.model_name

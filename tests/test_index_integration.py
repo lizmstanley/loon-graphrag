@@ -2,13 +2,8 @@
 http://localhost:9200). Skipped when it is unreachable, except under CI, where the
 workflow starts one."""
 
-import os
-import uuid
-
 import pytest
 from conftest import FakeEmbedder, chunk_row, write_jsonl
-from opensearchpy import OpenSearch
-from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
 from loon_graphrag.index import (
     SEARCH_ANALYZER,
@@ -17,45 +12,7 @@ from loon_graphrag.index import (
     ensure_index,
     index_folder,
 )
-from loon_graphrag.sections import SEASONAL_REPORT_PAGES, Section
-from loon_graphrag.synonyms import CLEMENTS
-
-URL = os.environ.get("OPENSEARCH_URL", "http://localhost:9200")
-
-
-@pytest.fixture(scope="module")
-def client():
-    client = OpenSearch(hosts=[URL], timeout=30)
-    try:
-        client.info()
-    except OpenSearchConnectionError:
-        if os.environ.get("CI"):
-            raise
-        pytest.skip(f"OpenSearch is unreachable at {URL}")
-    return client
-
-
-@pytest.fixture
-def alias(client):
-    name = f"loon-test-{uuid.uuid4().hex[:8]}"
-    yield name
-    client.indices.delete(index=f"{name}-v1", ignore_unavailable=True)
-
-
-@pytest.fixture
-def reference_dir(tmp_path):
-    folder = tmp_path / "reference"
-    folder.mkdir()
-    write_jsonl(
-        folder / SEASONAL_REPORT_PAGES,
-        [{"year": 2018, "season": "Spring", "issue": 2018, "first": 148, "last": 184}],
-    )
-    write_jsonl(
-        folder / CLEMENTS,
-        [{"bird_name": "American Barn Owl", "alpha": "Owl, Barn", "family": "Barn-Owls"}],
-    )
-    return folder
-
+from loon_graphrag.sections import Section
 
 CHUNKS = [
     chunk_row("2018-4-p10-0", "Two Oldsquaw on Lake Superior at Duluth.", printed_page=150),

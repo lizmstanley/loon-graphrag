@@ -210,7 +210,7 @@ def _predictions(chunks: Iterable[TaggedChunk]) -> Predictions:
             continue
         page = (chunk.issue.volume, chunk.printed_page)
         pages[page] = chunk.issue
-        if chunk.heading and _PRINTED_INDEX.match(chunk.heading):
+        if chunk.heading and is_printed_index(chunk.heading):
             index_pages.add(page)
         species.update((*page, name) for name in chunk.species)
         groups.update((*page, name) for name in chunk.groups)
@@ -221,6 +221,10 @@ def _predictions(chunks: Iterable[TaggedChunk]) -> Predictions:
         unpaged_chunks=unpaged,
         index_pages=len(index_pages),
     )
+
+
+def is_printed_index(heading: str) -> bool:
+    return _PRINTED_INDEX.match(heading) is not None
 
 
 def score(truth: Set[Pair], predicted: Set[Pair], pages: Set[PageKey]) -> Score:

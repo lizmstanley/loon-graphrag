@@ -8,6 +8,8 @@ The journal exists as scanned PDFs with no search. This project extracts layout-
 
 Early development.
 
+A slide deck in [docs/deck](docs/deck/index.html) walks through the project so far: the pipeline, search, species tagging, how it is scored, and the planned graph. Open `docs/deck/index.html` in a browser; arrow keys move between slides and `n` shows the speaker notes. The one journal page it shows in full is from 1930 and in the public domain.
+
 ## Data
 
 The PDFs and the reference data are not in this repository. Point the pipeline at a local copy.

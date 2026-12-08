@@ -1,0 +1,39 @@
+{
+  "threshold": 0.5,
+  "positions": {
+    "title": 0.9,
+    "running_heading": 0.0,
+    "body": 1.0,
+    "list": 0.5,
+    "caption": 1.0
+  },
+  "matches": {
+    "current": 1.0,
+    "historical": 0.6,
+    "banding": 0.5,
+    "fuzzy": 0.5
+  },
+  "lowercase": 0.0,
+  "ambiguous": 0.5,
+  "tune_years": [
+    1934,
+    1937,
+    1944,
+    1947,
+    1954,
+    1957,
+    1964,
+    1967,
+    1974,
+    1977,
+    1984,
+    1987,
+    1994,
+    1997,
+    2004,
+    2007,
+    2014,
+    2017,
+    2024
+  ]
+}

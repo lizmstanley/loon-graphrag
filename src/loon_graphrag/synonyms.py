@@ -27,6 +27,15 @@ def reference_rules(reference_dir: Path) -> list[str]:
     @returns one "earlier, current" rule per row whose two names differ.
     @raises JsonlFieldError: a row lacks a string `bird_name` or `alpha`.
     """
+    return [f"{earlier}, {current}" for earlier, current in earlier_names(reference_dir)]
+
+
+def earlier_names(reference_dir: Path) -> list[tuple[str, str]]:
+    """
+    @returns (earlier, current) display names from `clements.jsonl`, for each row whose
+        `alpha` name differs from its `bird_name`.
+    @raises JsonlFieldError: a row lacks a string `bird_name` or `alpha`.
+    """
     path = reference_dir / CLEMENTS
     pairs = (
         (
@@ -35,7 +44,7 @@ def reference_rules(reference_dir: Path) -> list[str]:
         )
         for line, row in read_rows(path)
     )
-    return [f"{earlier}, {current}" for earlier, current in pairs if _differ(earlier, current)]
+    return [(earlier, current) for earlier, current in pairs if _differ(earlier, current)]
 
 
 def display_name(name: str) -> str:

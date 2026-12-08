@@ -9,6 +9,7 @@ Whistling Swan, Tundra Swan
 Baldpate, American Wigeon
 American Widgeon, American Wigeon
 European Widgeon, Eurasian Wigeon
+European Wigeon, Eurasian Wigeon
 Black Duck, American Black Duck
 Shoveler, Northern Shoveler
 Pintail, Northern Pintail
@@ -17,9 +18,11 @@ American Merganser, Common Merganser
 American Scoter, Common Scoter, Black Scoter
 Hungarian Partridge, Gray Partridge
 Prairie Chicken, Greater Prairie Chicken, Greater Prairie-Chicken
+Arctic Loon, Pacific Loon
 Holboell's Grebe, Red-necked Grebe
 Rock Dove, Rock Pigeon
 American Egret, Common Egret, Great Egret
+Cattle Egret, Western Cattle-Egret
 Louisiana Heron, Tricolored Heron
 Florida Gallinule, Common Moorhen, Common Gallinule
 Upland Plover, Upland Sandpiper

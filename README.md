@@ -126,6 +126,56 @@ A chunk with no printed page number cites its PDF page instead, as in `PDF p. 5`
 
 Python code calls `loon_graphrag.search.search(client, embedder, query, filters)`, which returns `SearchResult` objects with the citation fields, the passage, and the fused score.
 
+## Tag species on each chunk
+
+`loon-tag` reads the chunk files and writes, for each chunk, the bird species it mentions to `data/tags/<year>-<issue>.jsonl`. It reads `aou.jsonl` and `clements.jsonl` from `data/reference/` for the names, and never the species index, so tagging works without it.
+
+```sh
+uv run loon-tag                         # data/chunks to data/tags
+uv run loon-tag <folder> --out <folder>
+```
+
+A name resolves to its current species through:
+
+- the current checklist name, and its forms ("Redpoll (Hoary)" tags Redpoll);
+- historical names: `src/loon_graphrag/historical_names.txt`, then `clements_name` in `aou.jsonl` and the earlier names in `clements.jsonl` (see the search synonyms above). The curated file wins, so "Common Moorhen" tags Common Gallinule;
+- four-letter banding codes built from the checklist names by the banding rule ("COLO", "BCCH"), written in capitals and standing apart from other capitalized words. A code two species share is left out;
+- a name one letter off for OCR slips ("Chickadce"), on names of 7 letters or more, when no exact name fits. A one-word slip next to a capitalized word is skipped, since that is how a surname reads;
+- the printed index's group-first form, "Tanager, Scarlet".
+
+Case, spacing, hyphens, apostrophes, and plurals don't matter: "WOOD PEWEE", "Wood-Pewees", "Ross' Goose", and "Snow Geese" all match. A name can't run across punctuation or a line break. "The Loon", "THE FLICKER", and "Flicker, Vol." are the journal, not birds. A name split into two species ("Traill's Flycatcher") tags both.
+
+A bare group word that the printed index uses as a heading, such as "ducks" or "Warbler", becomes a group tag, not a species. Groups come from the part of each `aou.jsonl` `alpha` name before the comma.
+
+Each line of a tag file holds the chunk's `chunk_id`, `year`, `volume`, `issue`, `printed_page`, `page_source`, and `heading`, then `species` and `groups`. Each tag has the name, a `confidence` from 0 to 1, and its `mentions`: the name as written, its `position`, and its `match` (`current`, `historical`, `banding`, or `fuzzy`). A position is one of:
+
+| Position | Where the name is |
+|---|---|
+| `title` | the chunk's heading, on the first chunk under it |
+| `running_heading` | the heading, on later chunks that carry it on |
+| `list` | at the start of a line, as in a seasonal report, or in a table |
+| `caption` | on a line that starts with "Figure", "Photo", or "Plate" |
+| `body` | anywhere else in the text |
+
+A mention's weight is its position weight times its match weight, lowered for a species name written in lower case or one that resolves to more than one species. A group word keeps its weight in lower case, since groups are mostly written as plurals like "ducks". A chunk's confidence in a species combines its mentions as independent evidence, `1 - (1 - w1)(1 - w2)...`, and a tag is kept at the threshold or above. The weights, the threshold, and the tuning years are in `src/loon_graphrag/tag_settings.json`.
+
+### Score and tune against the species index
+
+`loon-tag-score` compares the tags with `species_pages.jsonl` by volume and printed page. It scores only pages some chunk cites, so a page the extractor skipped doesn't count against tagging. It also skips the printed index at the back of a volume (headings starting "Index to"): it lists most species as sub-entries such as "Common, 15" under "Grackle", which name no species on their own.
+
+```sh
+uv run loon-tag-score                   # read data/tags
+uv run loon-tag-score --tune            # tune on data/chunks and rewrite tag_settings.json
+uv run loon-tag                         # then tag again with the new settings
+```
+
+It prints precision, recall, and F1 for species and for groups, for all pages, the tuning years, the held-out years, each journal, and each issue. Then it lists the species most often missed or extra, and the pages with the most disagreements.
+
+- Index names resolve the same way tags do, so a renamed species still matches. Group headings in the index ("Duck") score against group tags only.
+- Rows with year 0 and rows with no name are left out and counted, as are index names that resolve to nothing.
+- In some issues the index's page numbers sit a fixed number of pages from the printed page numbers. Each issue is scored at the shift, up to 6 pages either way, that agrees best with the index, when it beats no shift by at least 0.2 in F1. The report prints each issue's shift.
+- `--tune` changes one setting at a time over a grid, keeps a change only when species F1 on the tuning years goes up, and stops when a pass changes nothing. A current-name match keeps weight 1, and a capitalized name in body text must still reach the threshold under every match kind. Without that rule, tuning learns to drop historical names, because the species index leaves out many of the pages that use them. The tuning years are the years ending in 4 or 7, and every other year is held out, so the held-out score comes from years tuning never read.
+
 ## Development
 
 ```sh

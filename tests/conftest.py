@@ -48,6 +48,35 @@ def write_jsonl(path: Path, rows: Iterable[dict]) -> Path:
     return path
 
 
+def aou_row(bird_name: str, alpha: str, clements_name: str | None = None) -> dict:
+    return {"bird_name": bird_name, "alpha": alpha, "clements_name": clements_name or bird_name}
+
+
+AOU_ROWS = [
+    aou_row("Common Loon", "Loon, Common"),
+    aou_row("Long-tailed Duck", "Duck, Long-tailed"),
+    aou_row("Wood Duck", "Duck, Wood"),
+    aou_row("Snow Goose", "Goose, Snow"),
+    aou_row("Common Gallinule", "Gallinule, Common"),
+    aou_row("Common Moorhen", "Moorhen, Common", "Eurasian Moorhen"),
+    aou_row("Eastern Wood-Pewee", "Wood-Pewee, Eastern"),
+    aou_row("Black-capped Chickadee", "Chickadee, Black-capped"),
+    aou_row("American Herring Gull", "Gull, American Herring", "Herring Gull"),
+    aou_row("Alder Flycatcher", "Flycatcher, Alder"),
+    aou_row("Willow Flycatcher", "Flycatcher, Willow"),
+    aou_row("Redpoll", "Redpoll"),
+    aou_row("Redpoll (Hoary)", "Redpoll (Hoary)", "Hoary Redpoll"),
+    aou_row("Merlin", "Merlin"),
+    aou_row("Mallard", "Mallard"),
+    aou_row("Ou", "Ou"),
+    aou_row("Blackburnian Warbler", "Warbler, Blackburnian"),
+    aou_row("Blackpoll Warbler", "Warbler, Blackpoll"),
+    aou_row("Red-tailed Hawk", "Hawk, Red-tailed"),
+    aou_row("Quiscalus grackle", "grackle, Quiscalus"),
+    aou_row("Common Grackle", "Grackle, Common"),
+]
+
+
 def chunk_row(chunk_id: str, text: str, *, year=2018, issue=4, printed_page=150) -> dict:
     return {
         "id": chunk_id,
@@ -97,5 +126,8 @@ def reference_dir(tmp_path):
     write_jsonl(
         folder / CLEMENTS,
         [{"bird_name": "American Barn Owl", "alpha": "Owl, Barn", "family": "Barn-Owls"}],
+    )
+    write_jsonl(
+        folder / "aou.jsonl", [*AOU_ROWS, aou_row("American Barn Owl", "Owl, American Barn")]
     )
     return folder

@@ -4,6 +4,45 @@ Hybrid search and a knowledge graph over *The Flicker* (1929-1963) and *The Loon
 
 The journal exists as scanned PDFs with no search. This project extracts layout-aware text from them, indexes it in OpenSearch for keyword and vector search, and maps species, historical bird names, counties, observers, and articles in Neo4j. An MCP server answers questions with citations to volume and page.
 
+## Results so far
+
+These numbers come from five sample issues: 1936 No. 2, 1957 No. 3, 1964 No. 1, 1984 No. 4, and 2018 No. 4, which make 952 chunks. Ground truth is the MOU's published species index, built by hand over decades, which lists the species on each page and the subject species of each article. The full archive hasn't been run yet, and the Neo4j graph and MCP server aren't built.
+
+### Search
+
+A plain-words question returns cited passages from keyword and vector search, fused by rank (passages trimmed here):
+
+```text
+$ uv run loon-search "Lesser Black-backed Gull first state record" --size 3
+1. *The Loon* Vol. 90, No. 4 (2018), p. 161 · seasonal_report
+   Key to the Seasonal Report
+2. *The Loon* Vol. 56, No. 4 (1984), p. 240 · article
+   MINNESOTA'S FIRST LESSER BLACKBACKED GULL: OCTOBER BIRDING, PART II
+3. *The Loon* Vol. 90, No. 4 (2018), p. 149 · seasonal_report
+   The 2018 Spring Season 1 March to 31 May 2018
+```
+
+Search isn't scored yet. [The evaluation design](docs/design/graph-seed-and-eval.md) covers how it will be measured against the index.
+
+### Species tagging
+
+`loon-tag` finds the species named on each page, under current names, historical names, banding codes, and OCR slips. Scored per page against the species index:
+
+| Pages | Count | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|
+| Held-out years (1936, 2018) | 57 | 0.918 | 0.972 | 0.944 |
+| Tuning years (1957, 1964, 1984) | 120 | 0.819 | 0.936 | 0.874 |
+| *The Flicker* (1936, 1957) | 45 | 0.620 | 0.958 | 0.753 |
+| *The Loon* (1964, 1984, 2018) | 132 | 0.908 | 0.947 | 0.927 |
+
+Note that the held-out score is mostly 2018, whose text is clean. I haven't yet sorted out how much of *The Flicker*'s low precision is tagger errors and how much is gaps in the index.
+
+### Article subjects
+
+`loon-subjects` asks Claude which tagged species each article is about. Over the 14 articles the index covers, precision is 0.349, recall 0.860, and F1 0.497. Recall is fine, and precision is the problem: 54 of the 69 false positives come from one 1984 article, where the model named 55 subject species and the index names one. Only 2 of the 14 articles are in held-out years, which is too few to report a held-out score.
+
+The run sent 49 articles to `claude-haiku-5-5`, for 194,498 input and 65,858 output tokens. That's about $0.05 for the five issues, or about a cent per issue.
+
 ## Status
 
 Early development.

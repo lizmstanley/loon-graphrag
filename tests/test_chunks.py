@@ -7,18 +7,18 @@ from loon_graphrag.chunks import (
     ChunkKind,
     Page,
     PageItem,
-    chunk_issue,
+    chunk_pdf,
     read_pages,
     split_table,
     table_markdown,
 )
-from loon_graphrag.issue import Issue
+from loon_graphrag.issue import IssueSource, JournalPdf, PageIssue
 from loon_graphrag.pages import PageSource
 
 HEADING = BlockKind.HEADING
 TEXT = BlockKind.TEXT
 TABLE = BlockKind.TABLE
-ISSUE = Issue(year=1957, issue=3)
+PDF = JournalPdf(year=1957, issue=3)
 
 
 def text(value: str) -> Block:
@@ -31,6 +31,10 @@ def heading(value: str) -> Block:
 
 def sentence(n: int) -> str:
     return f"Sentence {n} about a Sharp-tailed Grouse lek near the county line."
+
+
+def chunk(pages, pdf=PDF):
+    return chunk_pdf(pdf, pages, [PageIssue(pdf.issue, IssueSource.FILE_NAME, 0)] * len(pages))
 
 
 def read_page(pdf_page, items):
@@ -96,22 +100,39 @@ def test_read_pages_drops_furniture_text_repeated_on_other_pages():
 def test_chunk_carries_issue_and_page_citation():
     pages = [Page(1, None, ()), Page(2, 90, (text("A"),)), Page(3, None, (text("B"),))]
     pages.append(Page(4, 92, (text("C"),)))
-    chunks = chunk_issue(ISSUE, pages)
+    chunks = chunk(pages)
     cited = [(c.id, c.pdf_page, c.printed_page, c.page_source) for c in chunks]
     assert cited == [
         ("1957-3-p2-0", 2, 90, PageSource.HEADER),
         ("1957-3-p3-0", 3, 91, PageSource.INFERRED),
         ("1957-3-p4-0", 4, 92, PageSource.HEADER),
     ]
-    assert {(c.journal, c.year, c.volume, c.issue) for c in chunks} == {
-        ("The Flicker", 1957, 29, 3)
+    assert {(c.journal, c.year, c.volume, c.issue, c.issue_source) for c in chunks} == {
+        ("The Flicker", 1957, 29, 3, IssueSource.FILE_NAME)
     }
+
+
+def test_year_pdf_chunk_takes_its_page_issue_or_none():
+    pages = [Page(1, 1, (text("A"),)), Page(2, None, (text("B"),))]
+    issues = [PageIssue(1, IssueSource.FRONT_MATTER, 0), PageIssue(None, IssueSource.NONE, None)]
+    chunks = chunk_pdf(JournalPdf(year=2018), pages, issues)
+    assert [(c.id, c.issue, c.issue_source) for c in chunks] == [
+        ("2018-p1-0", 1, IssueSource.FRONT_MATTER),
+        ("2018-p2-0", None, IssueSource.NONE),
+    ]
+
+
+def test_year_and_issue_pdf_chunk_ids_differ_for_the_same_page():
+    pages = [Page(1, 1, (text("A"),))]
+    year_chunks = chunk_pdf(JournalPdf(year=1957), pages, [PageIssue(3, IssueSource.BOUNDARY, 0)])
+    assert [c.id for c in year_chunks] == ["1957-p1-0"]
+    assert [c.id for c in chunk(pages)] == ["1957-3-p1-0"]
 
 
 def test_chunk_ids_are_stable_across_runs():
     pages = [Page(1, 1, (heading("H"), text("A"), heading("I"), text("B")))]
-    assert [c.id for c in chunk_issue(ISSUE, pages)] == [c.id for c in chunk_issue(ISSUE, pages)]
-    assert [c.id for c in chunk_issue(ISSUE, pages)] == ["1957-3-p1-0", "1957-3-p1-1"]
+    assert [c.id for c in chunk(pages)] == [c.id for c in chunk(pages)]
+    assert [c.id for c in chunk(pages)] == ["1957-3-p1-0", "1957-3-p1-1"]
 
 
 def test_chunks_split_at_headings_and_join_adjacent_headings():
@@ -128,7 +149,7 @@ def test_chunks_split_at_headings_and_join_adjacent_headings():
             text("Third."),
         ),
     )
-    chunks = chunk_issue(ISSUE, [page])
+    chunks = chunk([page])
     assert [(c.heading, c.text) for c in chunks] == [
         (None, "Masthead."),
         ("FIELD NOTES by A. Birder", "First.\n\nSecond."),
@@ -141,22 +162,29 @@ def test_heading_carries_to_next_page_but_chunk_does_not():
         Page(1, 1, (heading("Seasonal Report"), text("Spring."))),
         Page(2, 2, (text("Fall."),)),
     ]
-    chunks = chunk_issue(ISSUE, pages)
+    chunks = chunk(pages)
     assert [(c.pdf_page, c.heading, c.text) for c in chunks] == [
         (1, "Seasonal Report", "Spring."),
         (2, "Seasonal Report", "Fall."),
     ]
 
 
+def test_heading_does_not_carry_into_the_next_issue():
+    pages = [Page(1, 1, (heading("Notes of Interest"), text("A."))), Page(2, 2, (text("B."),))]
+    issues = [PageIssue(None, IssueSource.NONE, 0), PageIssue(None, IssueSource.NONE, 1)]
+    chunks = chunk_pdf(JournalPdf(year=1957), pages, issues)
+    assert [c.heading for c in chunks] == ["Notes of Interest", None]
+
+
 def test_heading_at_page_end_applies_to_next_page():
     pages = [Page(1, 1, (text("End."), heading("Next Article"))), Page(2, 2, (text("Start."),))]
-    assert [c.heading for c in chunk_issue(ISSUE, pages)] == [None, "Next Article"]
+    assert [c.heading for c in chunk(pages)] == [None, "Next Article"]
 
 
 def test_paragraphs_pack_up_to_size_limit():
     paragraph = " ".join(sentence(n) for n in range(10))
     page = Page(1, 1, tuple(text(paragraph) for _ in range(6)))
-    chunks = chunk_issue(ISSUE, [page])
+    chunks = chunk([page])
     assert len(paragraph) * 2 < MAX_CHUNK_CHARS < len(paragraph) * 3
     assert [c.text.count("\n\n") for c in chunks] == [1, 1, 1]
     assert all(len(c.text) <= MAX_CHUNK_CHARS for c in chunks)
@@ -164,7 +192,7 @@ def test_paragraphs_pack_up_to_size_limit():
 
 def test_long_paragraph_splits_at_sentences():
     sentences = [sentence(n) for n in range(60)]
-    chunks = chunk_issue(ISSUE, [Page(1, 1, (text(" ".join(sentences)),))])
+    chunks = chunk([Page(1, 1, (text(" ".join(sentences)),))])
     assert len(chunks) > 1
     assert all(len(c.text) <= MAX_CHUNK_CHARS for c in chunks)
     assert all(c.text.endswith(".") for c in chunks)
@@ -173,21 +201,21 @@ def test_long_paragraph_splits_at_sentences():
 
 def test_long_text_without_sentences_splits_at_words():
     species = " ".join(["Black-capped Chickadee"] * 200)
-    chunks = chunk_issue(ISSUE, [Page(1, 1, (text(species),))])
+    chunks = chunk([Page(1, 1, (text(species),))])
     assert len(chunks) > 1
     assert all(len(c.text) <= MAX_CHUNK_CHARS for c in chunks)
     assert " ".join(c.text for c in chunks) == species
 
 
 def test_text_whitespace_is_collapsed():
-    chunks = chunk_issue(ISSUE, [Page(1, 1, (text("Common\n  Loon"),))])
+    chunks = chunk([Page(1, 1, (text("Common\n  Loon"),))])
     assert chunks[0].text == "Common Loon"
 
 
 def test_table_is_its_own_chunk_between_text():
     table = "| Winter | Count |\n|---|---|\n| 1950 | 12 |"
     page = Page(1, 1, (text("Before."), Block(TABLE, table), text("After.")))
-    chunks = chunk_issue(ISSUE, [page])
+    chunks = chunk([page])
     assert [(c.kind, c.text) for c in chunks] == [
         (ChunkKind.TEXT, "Before."),
         (ChunkKind.TABLE, table),

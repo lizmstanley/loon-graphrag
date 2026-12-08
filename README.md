@@ -34,32 +34,34 @@ The MOU site runs on shared hosting with bandwidth limits. Fetch only the years 
 
 `data/pdfs/manifest.json` records each year's URL, size, SHA-256, download time, and status (`downloaded`, `missing`, or `failed`).
 
-`loon-extract` reads one PDF per issue (`<year>-<issue>.pdf`), so it does not read these whole-year files yet.
-
 ## Extract text chunks
 
-Extraction reads each `<year>-<issue>.pdf` with Docling's layout model and the PDF's existing text layer. It writes one JSON Lines file per issue to `data/chunks/<year>-<issue>.jsonl`. Docling is an optional extra, so the default install skips it and its model weights.
+Extraction reads each whole-year `<year>.pdf` and single-issue `<year>-<issue>.pdf` with Docling's layout model and the PDF's existing text layer. It writes one JSON Lines file per PDF to `data/chunks/<year>.jsonl` or `data/chunks/<year>-<issue>.jsonl`. A folder can hold both kinds; each is extracted, with distinct chunk IDs. Docling is an optional extra, so the default install skips it and its model weights.
 
 ```sh
 uv sync --extra extract
-uv run loon-extract /path/to/pdfs            # or --out <folder>
+uv run loon-extract data/pdfs                # or --out <folder>
 ```
 
 The first run downloads Docling's layout and table models. Each chunk is text from one page, in reading order, without the running header or footer:
 
 | Field | Meaning |
 |---|---|
-| `id` | `<year>-<issue>-p<pdf page>-<position on page>`; the same on every run |
+| `id` | `<file name>-p<pdf page>-<position on page>`, such as `1957-p91-0` or `1957-3-p5-0`; the same on every run |
 | `journal` | *The Flicker* before 1964, *The Loon* from 1964 |
-| `year`, `volume`, `issue` | volume is the year minus 1928 |
+| `year`, `volume` | volume is the year minus 1928 |
+| `issue` | issue number, or `null` when no page shows it; a combined issue such as Numbers 3, 4 gives its first number |
+| `issue_source` | `file_name`: from `<year>-<issue>.pdf`; `front_matter`: the issue's cover or masthead prints the number; `boundary`: the year's four issues are told apart by their running-header dates and numbered in order; `none` |
 | `pdf_page` | 1-based page in the PDF |
 | `printed_page` | page number printed on the page, or `null` |
 | `page_source` | `header`: read from the running header or footer; `inferred`: between two header pages that agree; `none` |
-| `heading` | the heading the text falls under, carried across pages |
+| `heading` | the heading the text falls under, carried across pages within an issue |
 | `kind` | `text`, or `table` for a Markdown table |
 | `text` | up to about 1,500 characters |
 
-The log prints, per issue, how many pages got their printed page number each way. To run the extractor in the test suite, set `LOON_PDF_DIR` to a folder of PDFs:
+In a whole-year PDF, an issue runs from the first page that names it, by a printed number or a running-header date, to the last. Pages between two issues, such as a back cover and the next cover, get no issue. When no page prints an issue's number, it is numbered by position only when the year shows all four issues and every printed number agrees; years that skipped an issue get `null` instead of a guess.
+
+The log prints, per PDF, how many pages got their printed page number and their issue each way. To run the extractor in the test suite, set `LOON_PDF_DIR` to a folder of PDFs:
 
 ```sh
 LOON_PDF_DIR=/path/to/pdfs uv run pytest tests/test_extract_integration.py
@@ -106,7 +108,7 @@ uv run loon-search "loons nesting on rafts" --years 1964-1990 --section article
 uv run loon-search "Oldsquaw" --journal "The Flicker" --size 5
 ```
 
-Each result reads `<rank>. *The Loon* Vol. 90, No. 4 (2018), p. 141 · <section>`, then the heading and up to two passages from the chunk.
+Each result reads `<rank>. *The Loon* Vol. 90, No. 4 (2018), p. 141 · <section>`, then the heading and up to two passages from the chunk. A chunk whose issue is unknown leaves out `No.`, and one with no printed page cites its PDF page.
 
 Each query runs two searches at once and merges them:
 

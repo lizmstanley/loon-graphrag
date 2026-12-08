@@ -26,7 +26,7 @@ pytestmark = pytest.mark.skipif(not PDF_DIR, reason="LOON_PDF_DIR is not set")
 @pytest.fixture(scope="module")
 def extracted(tmp_path_factory):
     out_dir = tmp_path_factory.mktemp("chunks")
-    return {path.stem: (path, chunks) for path, chunks, _ in extract_folder(Path(PDF_DIR), out_dir)}
+    return {r.out_path.stem: (r.out_path, r.chunks) for r in extract_folder(Path(PDF_DIR), out_dir)}
 
 
 def test_every_pdf_yields_a_jsonl_file_matching_its_chunks(extracted):
@@ -37,13 +37,17 @@ def test_every_pdf_yields_a_jsonl_file_matching_its_chunks(extracted):
         assert len({c.id for c in chunks}) == len(chunks)
 
 
-def test_header_page_numbers_rise_with_pdf_pages(extracted):
-    for _, chunks in extracted.values():
-        numbered = sorted(
-            {(c.pdf_page, c.printed_page) for c in chunks if c.page_source is PageSource.HEADER}
-        )
-        printed = [n for _, n in numbered]
-        assert printed == sorted(printed)
+def test_header_page_numbers_rise_with_pdf_pages_within_an_issue(extracted):
+    """Some early volumes restart page numbers at each issue, as 1938 does."""
+    for slug, (_, chunks) in extracted.items():
+        for issue in {c.issue for c in chunks}:
+            numbered = sorted(
+                (c.pdf_page, c.printed_page)
+                for c in chunks
+                if c.issue == issue and c.page_source is PageSource.HEADER
+            )
+            printed = [n for _, n in numbered]
+            assert printed == sorted(printed), (slug, issue)
 
 
 def test_chunk_text_holds_no_running_header_line(extracted):
@@ -66,3 +70,22 @@ def test_spot_check_printed_page(extracted, slug, pdf_page, printed_page):
         pytest.skip(f"{slug}.pdf is not in LOON_PDF_DIR")
     _, chunks = extracted[slug]
     assert {c.printed_page for c in chunks if c.pdf_page == pdf_page} == {printed_page}
+
+
+def test_year_pdf_issue_numbers_rise_with_pdf_pages(extracted):
+    for slug, (_, chunks) in extracted.items():
+        if "-" in slug:
+            continue
+        numbers = [c.issue for c in sorted(chunks, key=lambda c: c.pdf_page) if c.issue]
+        assert numbers == sorted(numbers), slug
+
+
+@pytest.mark.parametrize(
+    ("slug", "pdf_page", "issue"),
+    [pytest.param("1938", 16, 3, id="1938"), pytest.param("2018", 141, 4, id="2018")],
+)
+def test_spot_check_year_pdf_issue(extracted, slug, pdf_page, issue):
+    if slug not in extracted:
+        pytest.skip(f"{slug}.pdf is not in LOON_PDF_DIR")
+    _, chunks = extracted[slug]
+    assert {c.issue for c in chunks if c.pdf_page == pdf_page} == {issue}

@@ -7,7 +7,7 @@ import json
 import logging
 from collections import Counter, defaultdict
 from collections.abc import Iterator, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -16,12 +16,13 @@ from loon_graphrag.chunks import (
     Chunk,
     Page,
     PageItem,
-    chunk_issue,
+    chunk_pdf,
     read_pages,
     table_markdown,
 )
-from loon_graphrag.issue import issue_from_path
+from loon_graphrag.issue import IssueSource, JournalPdf, PageIssue, pdf_from_path
 from loon_graphrag.pages import PageSource, resolve_printed_pages
+from loon_graphrag.year_issues import find_issues
 
 if TYPE_CHECKING:
     from docling.document_converter import DocumentConverter
@@ -39,33 +40,51 @@ class ExtractDependencyError(RuntimeError):
         super().__init__("extract: Docling is missing; install with `uv sync --extra extract`")
 
 
-def extract_folder(
-    pdf_dir: Path, out_dir: Path
-) -> Iterator[tuple[Path, list[Chunk], Counter[PageSource]]]:
+@dataclass(frozen=True)
+class Extracted:
+    """One PDF's output, with how many pages got their printed page and issue each way."""
+
+    out_path: Path
+    chunks: list[Chunk]
+    page_sources: Counter[PageSource]
+    issue_sources: Counter[IssueSource]
+
+
+def extract_folder(pdf_dir: Path, out_dir: Path) -> Iterator[Extracted]:
     """
-    Extract every `<year>-<issue>.pdf` in a folder, writing `<year>-<issue>.jsonl` per issue.
+    Extract every `<year>.pdf` and `<year>-<issue>.pdf` in a folder, writing a
+    `<year>.jsonl` or `<year>-<issue>.jsonl` for each.
 
     @param pdf_dir: folder of journal PDFs.
     @param out_dir: folder for the JSON Lines files; created if missing.
-    @returns per PDF as each one finishes: the output path, its chunks, and how many
-        pages got their printed page number each way.
+    @returns per PDF as each one finishes: its output.
     @raises NotADirectoryError: pdf_dir is not a folder.
-    @raises IssueFileNameError: a PDF is not named `<year>-<issue>.pdf`.
+    @raises PdfFileNameError: a PDF is named neither way.
     @raises ExtractDependencyError: Docling is not installed.
     """
     if not pdf_dir.is_dir():
         raise NotADirectoryError(f"extract: not a folder: {pdf_dir}")
-    pdfs = sorted(pdf_dir.glob("*.pdf"))
-    issues = [issue_from_path(pdf) for pdf in pdfs]
+    paths = sorted(pdf_dir.glob("*.pdf"))
+    pdfs = [pdf_from_path(path) for path in paths]
     converter = _converter()
     out_dir.mkdir(parents=True, exist_ok=True)
-    for pdf, issue in zip(pdfs, issues, strict=True):
-        document = converter.convert(pdf).document
-        pages = read_pages(list(_page_items(document)))
-        chunks = chunk_issue(issue, pages)
-        out_path = out_dir / f"{issue.slug}.jsonl"
+    for path, pdf in zip(paths, pdfs, strict=True):
+        page_items = list(_page_items(converter.convert(path).document))
+        pages = read_pages(page_items)
+        issues = _page_issues(pdf, [items for _, items in page_items])
+        chunks = chunk_pdf(pdf, pages, issues)
+        out_path = out_dir / f"{pdf.slug}.jsonl"
         _write_jsonl(out_path, chunks)
-        yield out_path, chunks, _page_sources(pages)
+        yield Extracted(
+            out_path, chunks, _page_sources(pages), Counter(issue.source for issue in issues)
+        )
+
+
+def _page_issues(pdf: JournalPdf, pages: Sequence[Sequence[PageItem]]) -> list[PageIssue]:
+    """Per page, its issue: from the file name for an issue PDF, else from the pages."""
+    if pdf.issue is None:
+        return find_issues(pages, pdf.volume)
+    return [PageIssue(pdf.issue, IssueSource.FILE_NAME, 0)] * len(pages)
 
 
 def _page_sources(pages: Sequence[Page]) -> Counter[PageSource]:
@@ -159,18 +178,27 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="loon-extract", description="Extract journal PDFs into cited text chunks."
     )
-    parser.add_argument("pdf_dir", type=Path, help="folder of <year>-<issue>.pdf files")
+    parser.add_argument(
+        "pdf_dir", type=Path, help="folder of <year>.pdf and <year>-<issue>.pdf files"
+    )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT_DIR, help="output folder")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    for out_path, chunks, sources in extract_folder(args.pdf_dir, args.out):
+    for result in extract_folder(args.pdf_dir, args.out):
+        pages = result.page_sources
+        issues = result.issue_sources
         logger.info(
-            "%s: %d chunks; printed page from header %d, inferred %d, none %d",
-            out_path,
-            len(chunks),
-            sources[PageSource.HEADER],
-            sources[PageSource.INFERRED],
-            sources[PageSource.NONE],
+            "%s: %d chunks; printed page from header %d, inferred %d, none %d; "
+            "issue from file name %d, front matter %d, boundary %d, none %d",
+            result.out_path,
+            len(result.chunks),
+            pages[PageSource.HEADER],
+            pages[PageSource.INFERRED],
+            pages[PageSource.NONE],
+            issues[IssueSource.FILE_NAME],
+            issues[IssueSource.FRONT_MATTER],
+            issues[IssueSource.BOUNDARY],
+            issues[IssueSource.NONE],
         )
 
 

@@ -74,7 +74,7 @@ class SearchResult:
     journal: str
     year: int
     volume: int
-    issue: int
+    issue: int | None
     pdf_page: int
     printed_page: int | None
     section: Section
@@ -90,10 +90,11 @@ class SearchResult:
 def format_citation(result: SearchResult) -> str:
     """
     `*The Loon* Vol. 90, No. 4 (2018), p. 141`, in Markdown. A chunk with no printed
-    page number cites its PDF page instead.
+    page number cites its PDF page instead, and one with no known issue leaves it out.
     """
     page = f"p. {result.printed_page}" if result.printed_page else f"PDF p. {result.pdf_page}"
-    return f"*{result.journal}* Vol. {result.volume}, No. {result.issue} ({result.year}), {page}"
+    issue = "" if result.issue is None else f", No. {result.issue}"
+    return f"*{result.journal}* Vol. {result.volume}{issue} ({result.year}), {page}"
 
 
 def search_body(

@@ -82,7 +82,7 @@ and gives each its current name, so the text may use an older name or show OCR e
 
 For each subject give:
 - page: the printed page, from the [p. N] markers, where the text about it starts. A \
-species that is the subject of two notes appears once for each note.
+species that is the subject of notes starting on different pages appears once for each page.
 - record_kinds, every one that applies:
   - first_state_record: the first record for Minnesota.
   - rare_record: a rare or out-of-range bird that is not a first state record, such as a \

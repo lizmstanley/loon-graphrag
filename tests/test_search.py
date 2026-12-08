@@ -91,6 +91,11 @@ def test_citation_without_a_printed_page_cites_the_pdf_page():
     assert cited == "*The Flicker* Vol. 29, No. 3 (1957), PDF p. 5"
 
 
+def test_citation_without_a_known_issue_leaves_it_out():
+    cited = format_citation(result(journal="The Flicker", year=1938, volume=10, issue=None))
+    assert cited == "*The Flicker* Vol. 10 (1938), p. 141"
+
+
 def test_result_from_hit_joins_highlight_fragments():
     hit = {
         "_id": "2018-4-p12-0",

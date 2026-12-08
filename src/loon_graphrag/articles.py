@@ -1,4 +1,4 @@
-"""Group an issue's chunks into its articles and notes, each with the species its chunks
+"""Group a chunk file's chunks into its articles and notes, each with the species its chunks
 are tagged with."""
 
 import re
@@ -67,7 +67,10 @@ def read_chunks(path: Path) -> Iterator[ChunkText]:
     for line, row in read_rows(path):
         yield ChunkText(
             chunk_id=field(path, line, row, "id", str),
-            issue=Issue(field(path, line, row, "year", int), field(path, line, row, "issue", int)),
+            issue=Issue(
+                field(path, line, row, "year", int),
+                optional_field(path, line, row, "issue", int),
+            ),
             printed_page=optional_field(path, line, row, "printed_page", int),
             heading=optional_field(path, line, row, "heading", str),
             text=field(path, line, row, "text", str),
@@ -102,7 +105,7 @@ def group_articles(
     runs on to a report's first page under its own heading. A note printed after a
     report can sit under the report's last heading, and it still makes a run of its own.
 
-    @param chunks: one issue's chunks in reading order.
+    @param chunks: one chunk file's chunks in reading order.
     @param tagged: species tags by chunk ID; a chunk with none may be absent.
     @param seasonal: seasonal report pages; empty when unknown.
     """
@@ -133,10 +136,10 @@ def _runs(chunks: Iterable[ChunkText]) -> list[list[ChunkText]]:
 
 def _continues(run: Sequence[ChunkText], chunk: ChunkText) -> bool:
     """
-    Extraction can read an author's name as a heading, so a title whose only text is
-    "by" runs on under the name.
+    A run never crosses into another issue of a year file. Extraction can read an
+    author's name as a heading, so a title whose only text is "by" runs on under the name.
     """
-    return (
+    return chunk.issue == run[-1].issue and (
         chunk.heading == run[-1].heading
         or _is_article_part(chunk.heading)
         or " ".join(c.text for c in run).strip().casefold() == "by"
@@ -191,7 +194,8 @@ def issue_files(chunk_dir: Path, tag_dir: Path) -> list[tuple[Issue, Path, Path]
     @returns per chunk file, its issue, the chunk file, and the tag file of the same name.
     @raises FileNotFoundError: the chunk folder holds no chunk files, or a chunk file has
         no tag file.
-    @raises IssueFileNameError: a chunk file is not named `<year>-<issue>.jsonl`.
+    @raises IssueFileNameError: a chunk file is not named `<year>.jsonl` or
+        `<year>-<issue>.jsonl`.
     """
     paths = sorted(chunk_dir.glob("*.jsonl"))
     if not paths:

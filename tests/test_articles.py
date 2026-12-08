@@ -1,7 +1,7 @@
 import pytest
-from conftest import write_jsonl
+from conftest import chunk_row, write_jsonl
 
-from loon_graphrag.articles import ChunkText, group_articles, issue_files
+from loon_graphrag.articles import ChunkText, group_articles, issue_files, read_chunks
 from loon_graphrag.issue import Issue
 
 ISSUE = Issue(2018, 4)
@@ -98,6 +98,22 @@ def test_candidates_are_the_tagged_species_most_tagged_first():
     }
     [article] = group_articles(chunks, tagged, {}).articles
     assert article.candidates == ("Merlin", "Blue Jay", "Mallard")
+
+
+def test_an_article_in_a_year_file_ends_where_the_issue_changes(tmp_path):
+    rows = [
+        chunk_row("2018-p40-0", "Back cover.", issue=1, printed_page=36),
+        chunk_row("2018-p41-0", "Front cover.", issue=None, printed_page=None),
+        chunk_row("2018-p42-0", "Contents.", issue=2, printed_page=37),
+    ]
+    rows = [{**row, "heading": None} for row in rows]
+    write_jsonl(tmp_path / "2018.jsonl", rows)
+    grouping = group_articles(list(read_chunks(tmp_path / "2018.jsonl")), {}, {})
+    assert [(a.issue, a.first_page, a.last_page) for a in grouping.articles] == [
+        (Issue(2018, 1), 36, 36),
+        (Issue(2018, 2), 37, 37),
+    ]
+    assert grouping.unpaged == 1
 
 
 def test_issue_files_stops_before_any_work_when_a_tag_file_is_missing(tmp_path):

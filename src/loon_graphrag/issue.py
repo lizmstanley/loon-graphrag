@@ -1,7 +1,8 @@
-"""Journal issue identity: which journal, volume, and issue a PDF holds."""
+"""Journal issue identity: which journal, volume, and issue a file holds."""
 
 import re
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 FIRST_LOON_YEAR = 1964
@@ -9,43 +10,81 @@ FIRST_VOLUME_YEAR = 1929
 FLICKER = "The Flicker"
 LOON = "The Loon"
 
-_FILE_NAME = re.compile(r"(?P<year>\d{4})-(?P<issue>\d{1,2})")
+_FILE_NAME = re.compile(r"(?P<year>\d{4})(?:-(?P<issue>\d{1,2}))?")
+
+
+class IssueSource(StrEnum):
+    """How a page's issue number was found."""
+
+    FILE_NAME = "file_name"
+    FRONT_MATTER = "front_matter"
+    BOUNDARY = "boundary"
+    NONE = "none"
+
+
+@dataclass(frozen=True)
+class PageIssue:
+    """
+    A page's issue number and how it was found. `part` counts the issues found in the
+    PDF from 0 and is None on a page between two issues, so it marks where an issue
+    ends even when its number is unknown.
+    """
+
+    number: int | None
+    source: IssueSource
+    part: int | None
 
 
 class IssueFileNameError(ValueError):
-    """issue: a file name is not `<year>-<issue>` with the expected suffix."""
+    """issue: a file name is not `<year>` or `<year>-<issue>` with the expected suffix."""
 
     def __init__(self, path: Path, suffix: str) -> None:
-        super().__init__(f"issue: expected <year>-<issue>{suffix}, got {path.name}")
+        super().__init__(
+            f"issue: expected <year>{suffix} or <year>-<issue>{suffix}, got {path.name}"
+        )
         self.path = path
+
+
+def journal_name(year: int) -> str:
+    return LOON if year >= FIRST_LOON_YEAR else FLICKER
+
+
+def volume_number(year: int) -> int:
+    return year - FIRST_VOLUME_YEAR + 1
 
 
 @dataclass(frozen=True)
 class Issue:
+    """
+    One issue, or a whole year when `issue` is None: what a year PDF and its chunk file
+    hold, or a year's pages whose issue is unknown.
+    """
+
     year: int
-    issue: int
+    issue: int | None = None
 
     @property
     def journal(self) -> str:
-        return LOON if self.year >= FIRST_LOON_YEAR else FLICKER
+        return journal_name(self.year)
 
     @property
     def volume(self) -> int:
-        return self.year - FIRST_VOLUME_YEAR + 1
+        return volume_number(self.year)
 
     @property
     def slug(self) -> str:
-        return f"{self.year}-{self.issue}"
+        return str(self.year) if self.issue is None else f"{self.year}-{self.issue}"
 
 
 def issue_from_path(path: Path, suffix: str = ".pdf") -> Issue:
     """
-    @param path: a file named `<year>-<issue>` plus the suffix, such as a journal PDF or
-        its chunk file.
-    @returns the issue the file name names.
+    @param path: a file named `<year>` or `<year>-<issue>` plus the suffix, such as a
+        journal PDF or its chunk file.
+    @returns the year and issue the file name names.
     @raises IssueFileNameError: the name does not match.
     """
     match = _FILE_NAME.fullmatch(path.stem)
     if match is None or path.suffix.lower() != suffix:
         raise IssueFileNameError(path, suffix)
-    return Issue(year=int(match["year"]), issue=int(match["issue"]))
+    issue = match["issue"]
+    return Issue(year=int(match["year"]), issue=None if issue is None else int(issue))

@@ -240,6 +240,42 @@ def test_printed_volume_index_pages_are_not_scored(tmp_path, reference_dir):
     assert read.groups == frozenset()
 
 
+def test_year_chunks_score_by_issue_with_unknown_issues_grouped_per_year(tmp_path, reference_dir):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    write_jsonl(
+        chunk_dir / "1964.jsonl",
+        [
+            chunk_row("1964-p3-0", "A Merlin.", year=1964, issue=1, printed_page=7),
+            chunk_row("1964-p1-0", "A Mallard.", year=1964, issue=None, printed_page=1),
+        ],
+    )
+    out = tmp_path / "tags"
+    list(tag_folder(chunk_dir, out, load_names(reference_dir), START))
+    read = read_tags(out)
+    lines = report(truth_of({(36, 7, "Merlin"), (36, 1, "Mallard")}), read, START, top=5)
+    labels = [line[:16].strip() for line in lines[1:]]
+    assert read.pages == {(36, 7): ISSUE, (36, 1): Issue(1964)}
+    assert {"1964 no issue", "1964-1"} <= set(labels)
+    assert "Index page minus printed page, per issue: 1964 no issue +0, 1964-1 +0." in lines
+
+
+def test_a_page_keeps_its_issue_when_a_year_file_lacks_it(tmp_path, reference_dir):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    write_jsonl(
+        chunk_dir / "1964-1.jsonl",
+        [chunk_row("1964-1-p3-0", "A Merlin.", year=1964, issue=1, printed_page=7)],
+    )
+    write_jsonl(
+        chunk_dir / "1964.jsonl",
+        [chunk_row("1964-p3-0", "A Merlin.", year=1964, issue=None, printed_page=7)],
+    )
+    out = tmp_path / "tags"
+    list(tag_folder(chunk_dir, out, load_names(reference_dir), START))
+    assert read_tags(out).pages == {(36, 7): ISSUE}
+
+
 def test_read_tags_without_tag_files_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         read_tags(tmp_path)

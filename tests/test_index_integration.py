@@ -78,6 +78,39 @@ def test_rerun_deletes_chunks_the_file_no_longer_holds(
     )
 
 
+def test_year_file_reruns_without_touching_the_issue_file_of_that_year(
+    client, alias, tmp_path, reference_dir, embedder
+):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    year_chunks = [
+        chunk_row("2018-p10-0", "Spring field notes.", issue=1),
+        chunk_row("2018-p1-0", "A back cover.", issue=None, printed_page=None),
+    ]
+    write_jsonl(chunk_dir / "2018.jsonl", year_chunks)
+    write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS)
+    run(client, alias, chunk_dir, reference_dir, embedder)
+
+    write_jsonl(chunk_dir / "2018.jsonl", year_chunks[:1])
+    counts = run(client, alias, chunk_dir, reference_dir, embedder)
+
+    hits = client.search(index=alias, body={"size": 20})["hits"]["hits"]
+    assert counts["2018"].total() == 1
+    assert sorted(hit["_id"] for hit in hits) == sorted(["2018-p10-0", *(c["id"] for c in CHUNKS)])
+    assert client.get(index=alias, id="2018-p10-0")["_source"]["issue"] == 1
+
+
+def test_a_chunk_with_no_issue_is_indexed_with_a_null_issue(
+    client, alias, tmp_path, reference_dir, embedder
+):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    write_jsonl(chunk_dir / "2018.jsonl", [chunk_row("2018-p1-0", "A cover.", issue=None)])
+    run(client, alias, chunk_dir, reference_dir, embedder)
+
+    assert client.get(index=alias, id="2018-p1-0")["_source"]["issue"] is None
+
+
 def test_rerun_with_an_empty_chunk_file_deletes_that_issue(
     client, alias, tmp_path, reference_dir, embedder
 ):

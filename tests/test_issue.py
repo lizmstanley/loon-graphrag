@@ -12,30 +12,40 @@ from loon_graphrag.issue import Issue, IssueFileNameError, issue_from_path
         pytest.param("1963-4.pdf", "The Flicker", 35, id="last-flicker"),
         pytest.param("1964-1.pdf", "The Loon", 36, id="first-loon"),
         pytest.param("1984-4.pdf", "The Loon", 56, id="loon-vol-56"),
-        pytest.param("2018-4.pdf", "The Loon", 90, id="loon-vol-90"),
+        pytest.param("2018.pdf", "The Loon", 90, id="year-loon-vol-90"),
     ],
 )
-def test_issue_from_path(name, journal, volume):
+def test_issue_from_path_names_journal_and_volume(name, journal, volume):
     issue = issue_from_path(Path("/pdfs") / name)
     assert (issue.journal, issue.volume) == (journal, volume)
 
 
-def test_issue_from_path_reads_year_and_issue():
-    assert issue_from_path(Path("1957-3.pdf")) == Issue(year=1957, issue=3)
+@pytest.mark.parametrize(
+    ("name", "suffix", "issue", "slug"),
+    [
+        pytest.param("1957-3.pdf", ".pdf", Issue(year=1957, issue=3), "1957-3", id="issue"),
+        pytest.param("1957.pdf", ".pdf", Issue(year=1957), "1957", id="year"),
+        pytest.param("1957.PDF", ".pdf", Issue(year=1957), "1957", id="upper-case-suffix"),
+        pytest.param("2018-4.jsonl", ".jsonl", Issue(year=2018, issue=4), "2018-4", id="chunks"),
+        pytest.param("2018.jsonl", ".jsonl", Issue(year=2018), "2018", id="year-chunks"),
+    ],
+)
+def test_issue_from_path_reads_year_and_issue(name, suffix, issue, slug):
+    parsed = issue_from_path(Path(name), suffix)
+    assert (parsed, parsed.slug) == (issue, slug)
 
 
-@pytest.mark.parametrize("name", ["loon.pdf", "1957-3.txt", "1957_3.pdf", "57-3.pdf"])
+@pytest.mark.parametrize(
+    "name", ["loon.pdf", "1957-3.txt", "1957_3.pdf", "57-3.pdf", "1957-.pdf", "19570.pdf"]
+)
 def test_issue_from_path_rejects_other_names(name):
     with pytest.raises(IssueFileNameError, match="issue: expected"):
         issue_from_path(Path(name))
 
 
-def test_issue_from_path_reads_a_chunk_file_name():
-    assert issue_from_path(Path("2018-4.jsonl"), ".jsonl") == Issue(year=2018, issue=4)
-
-
 def test_issue_from_path_names_the_expected_suffix():
     with pytest.raises(
-        IssueFileNameError, match=r"expected <year>-<issue>\.jsonl, got notes\.jsonl"
+        IssueFileNameError,
+        match=r"expected <year>\.jsonl or <year>-<issue>\.jsonl, got notes\.jsonl",
     ):
         issue_from_path(Path("notes.jsonl"), ".jsonl")

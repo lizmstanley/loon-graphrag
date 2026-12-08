@@ -280,6 +280,26 @@ def test_tag_folder_writes_every_chunk_with_its_tags(tmp_path, dictionary):
     assert rows[0]["printed_page"] == 280
 
 
+def test_tag_folder_tags_a_year_file_and_keeps_a_missing_issue(tmp_path, dictionary):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    write_jsonl(
+        chunk_dir / "1984.jsonl",
+        [
+            chunk_row("1984-p1-0", "A Merlin.", year=1984, issue=None, printed_page=None),
+            chunk_row("1984-p5-0", "A Merlin.", year=1984, issue=2, printed_page=60),
+        ],
+    )
+    out = tmp_path / "tags"
+    results = list(tag_folder(chunk_dir, out, dictionary, settings()))
+    rows = [json.loads(line) for line in (out / "1984.jsonl").read_text().splitlines()]
+    assert results == [(out / "1984.jsonl", 2, 2)]
+    assert [(row["chunk_id"], row["issue"]) for row in rows] == [
+        ("1984-p1-0", None),
+        ("1984-p5-0", 2),
+    ]
+
+
 def test_tag_folder_refuses_to_write_over_the_chunk_files(tmp_path, dictionary):
     write_jsonl(tmp_path / "1984-4.jsonl", [chunk_row("1984-4-p1-0", "A Merlin.", year=1984)])
     with pytest.raises(SameFolderError):

@@ -231,6 +231,10 @@ def _subject(item: Any, candidates: Set[str], pages: Set[int]) -> Subject:
     )
 
 
+def _issue_part(issue: Issue) -> str:
+    return "" if issue.issue is None else f", issue {issue.issue}"
+
+
 def render(article: Article) -> str:
     """The article's citation, heading, candidates, and text, with a marker at each
     printed page."""
@@ -241,7 +245,7 @@ def render(article: Article) -> str:
         else f"{article.first_page}-{article.last_page}"
     )
     lines = [
-        f"Journal: {issue.journal}, volume {issue.volume}, issue {issue.issue} ({issue.year})",
+        f"Journal: {issue.journal}, volume {issue.volume}{_issue_part(issue)} ({issue.year})",
         f"Pages: {pages}",
         f"Heading: {article.heading or '(none)'}",
         f"Candidate species: {'; '.join(article.candidates)}",

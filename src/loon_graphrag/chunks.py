@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence, Set
 from dataclasses import dataclass
 from enum import StrEnum
 
-from loon_graphrag.issue import Issue
+from loon_graphrag.issue import Issue, IssueSource, PageIssue
 from loon_graphrag.pages import (
     PageSource,
     is_running_title,
@@ -59,7 +59,8 @@ class Chunk:
     journal: str
     year: int
     volume: int
-    issue: int
+    issue: int | None
+    issue_source: IssueSource
     pdf_page: int
     printed_page: int | None
     page_source: PageSource
@@ -119,28 +120,38 @@ def _normalized(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def chunk_issue(issue: Issue, pages: Sequence[Page]) -> list[Chunk]:
+def chunk_pdf(
+    pdf: Issue,
+    pages: Sequence[Page],
+    issues: Sequence[PageIssue],
+) -> list[Chunk]:
     """
-    Chunk an issue's pages. A chunk never crosses a page, so it cites one printed page.
-    A heading carries over to the next page until a new heading starts.
+    Chunk a PDF's pages. A chunk never crosses a page, so it cites one printed page.
+    A heading carries over to the next page until a new heading or a new issue starts.
 
-    @param issue: the issue the pages belong to.
-    @param pages: every page of the issue, in PDF page order.
+    @param pdf: the PDF the pages come from.
+    @param pages: every page of the PDF, in PDF page order.
+    @param issues: per page, its issue.
     @returns the chunks in reading order.
     """
     printed = resolve_printed_pages([page.header_page for page in pages])
     chunks: list[Chunk] = []
     heading: str | None = None
-    for page, (printed_page, source) in zip(pages, printed, strict=True):
+    previous_part: int | None = None
+    for page, (printed_page, source), issue in zip(pages, printed, issues, strict=True):
+        if issue.part != previous_part:
+            heading = None
+        previous_part = issue.part
         sections, heading = _sections(page.blocks, heading)
         pieces = [piece for section in sections for piece in _section_pieces(*section)]
         chunks.extend(
             Chunk(
-                id=f"{issue.slug}-p{page.pdf_page}-{index}",
-                journal=issue.journal,
-                year=issue.year,
-                volume=issue.volume,
-                issue=issue.issue,
+                id=f"{pdf.slug}-p{page.pdf_page}-{index}",
+                journal=pdf.journal,
+                year=pdf.year,
+                volume=pdf.volume,
+                issue=issue.number,
+                issue_source=issue.source,
                 pdf_page=page.pdf_page,
                 printed_page=printed_page,
                 page_source=source,

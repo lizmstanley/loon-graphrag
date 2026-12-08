@@ -127,3 +127,116 @@ def test_issue_files_stops_before_any_work_when_a_tag_file_is_missing(tmp_path):
         issue_files(chunks, tags)
     write_jsonl(tags / "2018-4.jsonl", [])
     assert [issue for issue, _, _ in issue_files(chunks, tags)] == [Issue(1957, 3), ISSUE]
+
+
+ADDRESS = "A. Writer, 1 Main Street, Elkton, MN 55000."
+
+
+def test_a_note_title_after_an_author_address_starts_a_note_mid_chunk():
+    chunks = [
+        chunk(
+            1, "Notes of Interest", 141, "MERLIN NEST - A Merlin nested.\n\nBlue Jays mobbed it."
+        ),
+        chunk(2, "Notes of Interest", 142, f"{ADDRESS}\n\nRUFF AT ELKTON - A Ruff fed.\n\nMore."),
+        chunk(3, "Notes of Interest", 143, "It left."),
+    ]
+    tagged = {"2018-4-p1-0": ("Merlin",), "2018-4-p2-0": ("Merlin", "Ruff")}
+    grouping = group_articles(chunks, tagged, {})
+    assert [
+        (a.article_id, a.heading, a.first_page, a.last_page, a.candidates)
+        for a in grouping.articles
+    ] == [
+        ("2018-4-p1-0", "MERLIN NEST", 141, 142, ("Merlin", "Ruff")),
+        ("2018-4-p2-0#1", "RUFF AT ELKTON", 142, 143, ("Merlin", "Ruff")),
+    ]
+    assert [c.text for c in grouping.articles[0].chunks] == [chunks[0].text, ADDRESS]
+    assert [c.text for c in grouping.articles[1].chunks] == [
+        "RUFF AT ELKTON - A Ruff fed.\n\nMore.",
+        "It left.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("before", "opening"),
+    [
+        ("* * *", "SNOWY OWL AT ELKTON- An owl sat."),
+        ("*", "* * * SNOWY OWL AT ELKTONAn owl sat."),
+        ("A. Writer, Box 9, Elkton, Minnesota.", "SNOWY OWL AT ELKTON -- An owl sat."),
+        ("56000", "SNOWY OWL AT ELKTON — An owl sat."),
+    ],
+    ids=["separator", "dash-dropped", "state", "zip-alone"],
+)
+def test_a_note_title_after_a_note_end_starts_a_note(before, opening):
+    chunks = [chunk(1, "Notes", 141, f"A Kestrel hunted.\n\n{before}\n\n{opening}")]
+    grouping = group_articles(chunks, {}, {})
+    assert [a.heading for a in grouping.articles] == ["Notes", "SNOWY OWL AT ELKTON"]
+
+
+def test_a_short_title_inside_an_article_is_a_list_entry_but_a_long_one_starts_a_note():
+    text = (
+        "The county list follows.\n\nTREE SWALLOW - Common.\n\nBANK SWALLOW - Rare.\n\n"
+        "TWO SNOWY OWLS SEEN AT ELKTON - Both owls sat."
+    )
+    grouping = group_articles([chunk(1, "Birds of a County", 141, text)], {}, {})
+    assert [a.heading for a in grouping.articles] == [
+        "Birds of a County",
+        "TWO SNOWY OWLS SEEN AT ELKTON",
+    ]
+
+
+@pytest.mark.parametrize(
+    "opening",
+    ["A. B. - Not a title.", "OWL - One word.", "June 19 - 4 eggs", "EDITOR'S NOTE: Text."],
+)
+def test_a_line_without_a_title_of_two_capital_words_starts_no_note(opening):
+    chunks = [chunk(1, "Notes", 141, f"Text.\n\n* * *\n\n{opening}")]
+    assert [a.heading for a in group_articles(chunks, {}, {}).articles] == ["Notes"]
+
+
+def test_a_run_that_opens_with_a_note_title_takes_it_as_its_heading():
+    chunks = [chunk(1, "Notes of Interest", 186, "KING RAIL IN A COUNTY - A rail called.")]
+    [article] = group_articles(chunks, {}, {}).articles
+    assert (article.article_id, article.heading) == ("2018-4-p1-0", "KING RAIL IN A COUNTY")
+
+
+def test_a_note_on_a_chunk_with_no_page_stays_in_the_note_before_under_the_run_heading():
+    chunks = [
+        chunk(1, "Notes", 126, "OWL AT ELKTON - An owl.\n\n* * *"),
+        chunk(2, "Notes", None, "WREN AT ELKTON - A wren."),
+    ]
+    [article] = group_articles(chunks, {}, {}).articles
+    assert (article.heading, len(article.chunks)) == ("Notes", 2)
+
+
+def test_a_sentence_ending_in_a_state_name_is_no_address_that_ends_a_note():
+    text = (
+        "In 1956, as the old list says, the bird is common, abundant and widespread over "
+        "the whole southern part of Minnesota.\n\nBLUE JAY AT HOME - Common."
+    )
+    grouping = group_articles([chunk(1, "Birds of a County", 141, text)], {}, {})
+    assert [a.heading for a in grouping.articles] == ["Birds of a County"]
+
+
+def test_a_note_title_after_text_with_no_page_names_that_note_and_splits_nothing():
+    chunks = [
+        chunk(1, "Notes", None, "Text with no page.\n\n* * *"),
+        chunk(2, "Notes", 126, "OWL AT ELKTON - An owl."),
+        chunk(3, "Notes", 127, f"{ADDRESS}\n\nWREN AT ELKTON - A wren."),
+    ]
+    grouping = group_articles(chunks, {}, {})
+    assert [(a.heading, a.first_page, a.last_page) for a in grouping.articles] == [
+        ("OWL AT ELKTON", 126, 127),
+        ("WREN AT ELKTON", 127, 127),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("label", "articles"),
+    [("Lincoln Sparrow:", 1), ("He also found:", 1), ("MOURNING DOVE THROUGH OWLS:", 2)],
+)
+def test_a_mixed_case_heading_ending_in_a_colon_is_a_label_in_the_article(label, articles):
+    chunks = [
+        chunk(1, "Nesting Records", 22, "Nests found."),
+        chunk(2, label, 23, "June 2 - 4 eggs"),
+    ]
+    assert len(group_articles(chunks, {}, {}).articles) == articles

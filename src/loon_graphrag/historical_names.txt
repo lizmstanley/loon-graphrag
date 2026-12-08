@@ -1,0 +1,81 @@
+# Historical bird names the journal printed, each with the current name.
+# One group of equivalent names per line, comma-separated (Solr synonyms format).
+# A name split into two species gets one line per species, so the two current
+# names do not become synonyms of each other.
+# Leave out a bare "Flicker": it is also the journal's name.
+Oldsquaw, Long-tailed Duck
+Blue Goose, Snow Goose
+Whistling Swan, Tundra Swan
+Baldpate, American Wigeon
+American Widgeon, American Wigeon
+European Widgeon, Eurasian Wigeon
+Black Duck, American Black Duck
+Shoveler, Northern Shoveler
+Pintail, Northern Pintail
+American Golden-eye, American Goldeneye, Common Goldeneye
+American Merganser, Common Merganser
+American Scoter, Common Scoter, Black Scoter
+Hungarian Partridge, Gray Partridge
+Prairie Chicken, Greater Prairie Chicken, Greater Prairie-Chicken
+Holboell's Grebe, Red-necked Grebe
+Rock Dove, Rock Pigeon
+American Egret, Common Egret, Great Egret
+Louisiana Heron, Tricolored Heron
+Florida Gallinule, Common Moorhen, Common Gallinule
+Upland Plover, Upland Sandpiper
+Lesser Golden Plover, Lesser Golden-Plover, American Golden-Plover
+Hudsonian Curlew, Whimbrel
+Red-backed Sandpiper, Dunlin
+Common Snipe, Wilson's Snipe
+Northern Phalarope, Red-necked Phalarope
+Mew Gull, Short-billed Gull
+Thayer's Gull, Iceland Gull
+Marsh Hawk, Northern Harrier
+American Rough-legged Hawk, Rough-legged Hawk
+Goshawk, Northern Goshawk, American Goshawk
+Sparrow Hawk, American Kestrel
+Pigeon Hawk, Merlin
+Duck Hawk, Peregrine Falcon
+Screech Owl, Eastern Screech-Owl
+Saw-whet Owl, Northern Saw-whet Owl
+Yellow-shafted Flicker, Northern Flicker
+Red-shafted Flicker, Northern Flicker
+Arctic Three-toed Woodpecker, Black-backed Three-toed Woodpecker, Black-backed Woodpecker
+Wood Pewee, Eastern Wood Pewee, Eastern Wood-Pewee
+Crested Flycatcher, Great Crested Flycatcher
+Traill's Flycatcher, Alder Flycatcher
+Traill's Flycatcher, Willow Flycatcher
+Solitary Vireo, Blue-headed Vireo
+Canada Jay, Gray Jay
+Common Crow, American Crow
+Prairie Horned Lark, Horned Lark
+Rough-winged Swallow, Northern Rough-winged Swallow
+Hudsonian Chickadee, Boreal Chickadee
+Short-billed Marsh Wren, Sedge Wren
+Long-billed Marsh Wren, Marsh Wren
+Catbird, Gray Catbird
+Robin, American Robin
+Olive-backed Thrush, Swainson's Thrush
+Water Pipit, American Pipit
+Starling, European Starling
+Black and White Creeper, Black-and-white Warbler
+Parula Warbler, Northern Parula
+Myrtle Warbler, Yellow-rumped Warbler
+Audubon's Warbler, Yellow-rumped Warbler
+Oven-bird, Ovenbird
+Northern Water-thrush, Northern Waterthrush
+Louisiana Water-thrush, Louisiana Waterthrush
+Rufous-sided Towhee, Eastern Towhee
+Rufous-sided Towhee, Spotted Towhee
+Slate-colored Junco, Dark-eyed Junco
+Oregon Junco, Dark-eyed Junco
+Sharp-tailed Sparrow, Nelson's Sharp-tailed Sparrow, Nelson's Sparrow
+Le Conte's Sparrow, LeConte's Sparrow
+English Sparrow, House Sparrow
+Cardinal, Northern Cardinal
+Red-wing, Red-winged Blackbird
+Bronzed Grackle, Common Grackle
+Baltimore Oriole, Northern Oriole
+Bullock's Oriole, Northern Oriole
+Common Redpoll, Redpoll
+Hoary Redpoll, Redpoll

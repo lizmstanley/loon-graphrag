@@ -65,6 +65,36 @@ The log prints, per issue, how many pages got their printed page number each way
 LOON_PDF_DIR=/path/to/pdfs uv run pytest tests/test_extract_integration.py
 ```
 
+## Index chunks in OpenSearch
+
+`docker compose up -d` starts OpenSearch and OpenSearch Dashboards 3.10.0 on this machine only: OpenSearch at <http://localhost:9200>, Dashboards at <http://localhost:5601>. Security is off, so the ports bind to 127.0.0.1. Data lives in the `opensearch-data` volume; `docker compose down -v` deletes it.
+
+Indexing reads the chunk files and the reference data in `data/reference/`. The embedding model is an optional extra:
+
+```sh
+uv sync --extra embed
+uv run loon-index                       # data/chunks; or loon-index <folder>
+uv run loon-index --model <name>        # another sentence-transformers model
+```
+
+The first run downloads the model, `BAAI/bge-small-en-v1.5` by default (384 dimensions). `loon-index` creates the `loon-chunks-v1` index behind the `loon-chunks` alias if it is missing, then indexes each chunk under its chunk ID, so a rerun replaces documents in place. It deletes an issue's documents whose IDs its chunk file no longer holds. It logs documents per issue and section. The index records its model, and `loon-index` stops when `--model` names another one: delete `loon-chunks-v1` and run it again to switch.
+
+Each document holds the chunk fields above, plus:
+
+| Field | Meaning |
+|---|---|
+| `section` | `seasonal_report` when the printed page falls in a range `seasonal_report_pages.jsonl` gives for that volume, `article` otherwise, `unknown` with no printed page |
+| `embedding` | the chunk text's vector, unit length, cosine similarity |
+
+`text` and `heading` match current and historical bird names alike: a search for "Long-tailed Duck" finds "Oldsquaw". The names come from `src/loon_graphrag/historical_names.txt` and from species in `clements.jsonl` whose `alpha` name differs from `bird_name`. Synonyms apply at search time, so a rerun of `loon-index` updates them without reindexing. To see a name's search terms:
+
+```sh
+curl -s localhost:9200/loon-chunks/_analyze -H 'content-type: application/json' \
+  -d '{"analyzer": "journal_search", "text": "Oldsquaw"}'
+```
+
+The integration tests index synthetic chunks into the OpenSearch at `OPENSEARCH_URL` (default `http://localhost:9200`) and skip when it is unreachable.
+
 ## Development
 
 ```sh

@@ -1,0 +1,294 @@
+"""Load chunk files into an OpenSearch index with section labels, bird name synonyms,
+and embeddings."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+from collections import Counter
+from collections.abc import Iterable, Iterator, Sequence
+from itertools import batched
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from loon_graphrag.embed import DEFAULT_MODEL, Embedder, SentenceTransformerEmbedder
+from loon_graphrag.issue import Issue, issue_from_path
+from loon_graphrag.jsonl import JsonlFieldError, Row, field, optional_field, read_rows
+from loon_graphrag.sections import SeasonalPages, Section, load_seasonal_pages, section_of
+from loon_graphrag.synonyms import synonym_rules
+
+if TYPE_CHECKING:
+    from opensearchpy import OpenSearch
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_ALIAS = "loon-chunks"
+DEFAULT_URL = "http://localhost:9200"
+DEFAULT_CHUNK_DIR = Path("data/chunks")
+DEFAULT_REFERENCE_DIR = Path("data/reference")
+EMBED_BATCH = 64
+SYNONYM_FILTER = "bird_names"
+INDEX_ANALYZER = "journal_text"
+SEARCH_ANALYZER = "journal_search"
+CHUNK_FIELDS = (
+    "id",
+    "journal",
+    "year",
+    "volume",
+    "issue",
+    "pdf_page",
+    "printed_page",
+    "page_source",
+    "heading",
+    "kind",
+    "text",
+)
+
+type Action = dict[str, Any]
+
+
+class IndexModelError(RuntimeError):
+    """index: the index holds vectors from another embedding model."""
+
+    def __init__(self, index: str, indexed: str, embedded: str) -> None:
+        super().__init__(
+            f"index: {index} holds vectors from {indexed} but this run uses {embedded}; "
+            "delete the index to rebuild it"
+        )
+        self.index = index
+        self.indexed = indexed
+        self.embedded = embedded
+
+
+def index_body(embedder: Embedder, synonyms: Sequence[str]) -> dict[str, Any]:
+    """Settings and mappings for a new chunk index."""
+    return {
+        "settings": {
+            "index": {"number_of_shards": 1, "number_of_replicas": 0, "knn": True},
+            "analysis": _analysis(synonyms),
+        },
+        "mappings": _mappings(embedder),
+    }
+
+
+def _analysis(synonyms: Sequence[str]) -> dict[str, Any]:
+    """
+    Synonyms apply at search time only, so a new list needs no reindex. There is no stop
+    filter: before the synonym filter it breaks rules that hold a stop word, and after
+    it it shifts the positions phrase queries match on.
+    """
+    before_synonyms = ["english_possessive_stemmer", "lowercase"]
+    after_synonyms = ["english_stemmer"]
+    return {
+        "filter": {
+            "english_possessive_stemmer": {"type": "stemmer", "language": "possessive_english"},
+            "english_stemmer": {"type": "stemmer", "language": "english"},
+            SYNONYM_FILTER: _synonym_filter(synonyms),
+        },
+        "analyzer": {
+            INDEX_ANALYZER: {
+                "tokenizer": "standard",
+                "filter": [*before_synonyms, *after_synonyms],
+            },
+            SEARCH_ANALYZER: {
+                "tokenizer": "standard",
+                "filter": [*before_synonyms, SYNONYM_FILTER, *after_synonyms],
+            },
+        },
+    }
+
+
+def _synonym_filter(synonyms: Sequence[str]) -> dict[str, Any]:
+    return {"type": "synonym_graph", "synonyms": list(synonyms)}
+
+
+def _mappings(embedder: Embedder) -> dict[str, Any]:
+    analyzed = {"type": "text", "analyzer": INDEX_ANALYZER, "search_analyzer": SEARCH_ANALYZER}
+    keyword = {"type": "keyword"}
+    integer = {"type": "integer"}
+    return {
+        "dynamic": "strict",
+        "_meta": {"embedding_model": embedder.model_name},
+        "properties": {
+            "id": keyword,
+            "journal": keyword,
+            "year": integer,
+            "volume": integer,
+            "issue": integer,
+            "pdf_page": integer,
+            "printed_page": integer,
+            "page_source": keyword,
+            "heading": {**analyzed, "fields": {"keyword": {**keyword, "ignore_above": 512}}},
+            "kind": keyword,
+            "text": analyzed,
+            "section": keyword,
+            "embedding": {
+                "type": "knn_vector",
+                "dimension": embedder.dimension,
+                "space_type": "cosinesimil",
+                "method": {"name": "hnsw", "engine": "faiss"},
+            },
+        },
+    }
+
+
+def ensure_index(
+    client: OpenSearch, alias: str, embedder: Embedder, synonyms: Sequence[str]
+) -> None:
+    """
+    Create the index behind the alias when it is missing. When it exists, bring its
+    synonym list up to date.
+
+    @raises IndexModelError: the index holds vectors from another model or of another size.
+    """
+    if not client.indices.exists_alias(name=alias):
+        body = {**index_body(embedder, synonyms), "aliases": {alias: {}}}
+        client.indices.create(index=f"{alias}-v1", body=body)
+        logger.info("%s: created index %s-v1", alias, alias)
+        return
+    [(index, mapping)] = client.indices.get_mapping(index=alias).items()
+    indexed = _model_label(
+        mapping["mappings"].get("_meta", {}).get("embedding_model"),
+        mapping["mappings"]["properties"]["embedding"]["dimension"],
+    )
+    embedded = _model_label(embedder.model_name, embedder.dimension)
+    if indexed != embedded:
+        raise IndexModelError(index, indexed, embedded)
+    settings = client.indices.get_settings(index=index)[index]["settings"]["index"]
+    if settings["analysis"]["filter"][SYNONYM_FILTER]["synonyms"] != list(synonyms):
+        _replace_synonyms(client, index, synonyms)
+        logger.info("%s: updated %d synonym rules", index, len(synonyms))
+
+
+def _model_label(model_name: str | None, dimension: int) -> str:
+    return f"{model_name} ({dimension} dimensions)"
+
+
+def _replace_synonyms(client: OpenSearch, index: str, synonyms: Sequence[str]) -> None:
+    """Analysis settings change only on a closed index."""
+    analysis = {"analysis": {"filter": {SYNONYM_FILTER: _synonym_filter(synonyms)}}}
+    client.indices.close(index=index)
+    try:
+        client.indices.put_settings(index=index, body=analysis)
+    finally:
+        client.indices.open(index=index, wait_for_active_shards="all")
+
+
+def chunk_documents(path: Path, seasonal: SeasonalPages) -> Iterator[Row]:
+    """
+    @param path: a chunk file written by `loon-extract`.
+    @returns each chunk's fields plus its section label.
+    @raises JsonlFieldError: a chunk lacks a field, or its year or printed page is not
+        an integer.
+    """
+    for line, row in read_rows(path):
+        missing = [name for name in CHUNK_FIELDS if name not in row]
+        if missing:
+            raise JsonlFieldError(path, line, missing[0])
+        year = field(path, line, row, "year", int)
+        printed_page = optional_field(path, line, row, "printed_page", int)
+        section = section_of(year, printed_page, seasonal)
+        yield {**{name: row[name] for name in CHUNK_FIELDS}, "section": section.value}
+
+
+def bulk_actions(
+    alias: str, documents: Iterable[Row], embedder: Embedder, batch_size: int = EMBED_BATCH
+) -> Iterator[Action]:
+    """Index actions keyed by chunk id, so a rerun replaces each document in place."""
+    for batch in batched(documents, batch_size, strict=False):
+        vectors = embedder.embed([document["text"] for document in batch])
+        for document, vector in zip(batch, vectors, strict=True):
+            source = {**document, "embedding": vector}
+            yield {"_op_type": "index", "_index": alias, "_id": document["id"], "_source": source}
+
+
+def index_chunk_file(
+    client: OpenSearch,
+    alias: str,
+    issue: Issue,
+    path: Path,
+    seasonal: SeasonalPages,
+    embedder: Embedder,
+) -> Counter[Section]:
+    """
+    Index one issue's chunks, then delete that issue's documents whose chunk ids the
+    file no longer holds, as after a re-extraction that split pages differently.
+
+    @returns the number of documents per section.
+    @raises BulkIndexError: OpenSearch rejected a document.
+    """
+    from opensearchpy.helpers import bulk
+
+    documents = list(chunk_documents(path, seasonal))
+    bulk(client, bulk_actions(alias, documents, embedder), max_retries=3)
+    _delete_stale(client, alias, issue, [document["id"] for document in documents])
+    return Counter(Section(document["section"]) for document in documents)
+
+
+def _delete_stale(client: OpenSearch, alias: str, issue: Issue, ids: Sequence[str]) -> None:
+    stale = {
+        "bool": {
+            "filter": [{"term": {"year": issue.year}}, {"term": {"issue": issue.issue}}],
+            "must_not": {"ids": {"values": list(ids)}},
+        }
+    }
+    deleted = client.delete_by_query(index=alias, body={"query": stale}, refresh=True)["deleted"]
+    if deleted:
+        logger.info("%s: deleted %d stale documents", issue.slug, deleted)
+
+
+def index_folder(
+    client: OpenSearch,
+    alias: str,
+    chunk_dir: Path,
+    reference_dir: Path,
+    embedder: Embedder,
+) -> Iterator[tuple[Path, Counter[Section]]]:
+    """
+    Create or update the index, then index every chunk file in the folder.
+
+    @returns per chunk file as each one finishes: its path and documents per section.
+    @raises FileNotFoundError: the folder holds no chunk files.
+    @raises IssueFileNameError: a chunk file is not named `<year>-<issue>.jsonl`.
+    """
+    paths = sorted(chunk_dir.glob("*.jsonl"))
+    if not paths:
+        raise FileNotFoundError(f"index: no chunk files in {chunk_dir}")
+    issues = [issue_from_path(path, ".jsonl") for path in paths]
+    seasonal = load_seasonal_pages(reference_dir)
+    ensure_index(client, alias, embedder, synonym_rules(reference_dir))
+    for path, issue in zip(paths, issues, strict=True):
+        yield path, index_chunk_file(client, alias, issue, path, seasonal, embedder)
+    client.indices.refresh(index=alias)
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    from opensearchpy import OpenSearch
+
+    parser = argparse.ArgumentParser(
+        prog="loon-index", description="Load journal chunk files into OpenSearch."
+    )
+    parser.add_argument(
+        "chunk_dir", type=Path, nargs="?", default=DEFAULT_CHUNK_DIR, help="folder of chunk files"
+    )
+    parser.add_argument("--reference", type=Path, default=DEFAULT_REFERENCE_DIR)
+    parser.add_argument("--url", default=DEFAULT_URL, help="OpenSearch URL")
+    parser.add_argument("--index", default=DEFAULT_ALIAS, help="index alias")
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="sentence-transformers model")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    logging.getLogger("opensearch").setLevel(logging.WARNING)
+    embedder = SentenceTransformerEmbedder(args.model)
+    client = OpenSearch(hosts=[args.url], timeout=120)
+    total = 0
+    for path, sections in index_folder(
+        client, args.index, args.chunk_dir, args.reference, embedder
+    ):
+        counts = ", ".join(f"{section} {sections[section]}" for section in Section)
+        logger.info("%s: %d documents (%s)", path.stem, sections.total(), counts)
+        total += sections.total()
+    logger.info("%s: %d documents indexed with %s", args.index, total, args.model)
+
+
+if __name__ == "__main__":
+    main()

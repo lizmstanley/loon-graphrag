@@ -1,0 +1,35 @@
+[project]
+name = "loon-graphrag"
+version = "0.1.0"
+description = "Hybrid search and knowledge graph over The Flicker and The Loon, the Minnesota Ornithologists' Union journal."
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = []
+
+[project.scripts]
+loon-extract = "loon_graphrag.extract:main"
+
+[project.optional-dependencies]
+extract = [
+    "docling>=2.156.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/loon_graphrag"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

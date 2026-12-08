@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+*.egg-info/
+
+# Local data: MOU PDFs, reference data, and pipeline output never go in git
+data/
+*.pdf
+*.duckdb
+
+# Local config and working state
+.env
+.factory/
+.vscode/
+.idea/
+.claude/

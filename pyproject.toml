@@ -6,15 +6,20 @@ readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "httpx>=0.28",
+    "opensearch-py>=3.2.0",
 ]
 
 [project.scripts]
 loon-extract = "loon_graphrag.extract:main"
 loon-fetch = "loon_graphrag.fetch:main"
+loon-index = "loon_graphrag.index:main"
 
 [project.optional-dependencies]
 extract = [
     "docling>=2.156.0",
+]
+embed = [
+    "sentence-transformers>=6.3.0",
 ]
 
 [dependency-groups]

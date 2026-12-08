@@ -1,0 +1,194 @@
+"""Indexes synthetic chunks into the OpenSearch at $OPENSEARCH_URL (default
+http://localhost:9200). Skipped when it is unreachable, except under CI, where the
+workflow starts one."""
+
+import os
+import uuid
+
+import pytest
+from conftest import FakeEmbedder, chunk_row, write_jsonl
+from opensearchpy import OpenSearch
+from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
+
+from loon_graphrag.index import (
+    SEARCH_ANALYZER,
+    SYNONYM_FILTER,
+    IndexModelError,
+    ensure_index,
+    index_folder,
+)
+from loon_graphrag.sections import SEASONAL_REPORT_PAGES, Section
+from loon_graphrag.synonyms import CLEMENTS
+
+URL = os.environ.get("OPENSEARCH_URL", "http://localhost:9200")
+
+
+@pytest.fixture(scope="module")
+def client():
+    client = OpenSearch(hosts=[URL], timeout=30)
+    try:
+        client.info()
+    except OpenSearchConnectionError:
+        if os.environ.get("CI"):
+            raise
+        pytest.skip(f"OpenSearch is unreachable at {URL}")
+    return client
+
+
+@pytest.fixture
+def alias(client):
+    name = f"loon-test-{uuid.uuid4().hex[:8]}"
+    yield name
+    client.indices.delete(index=f"{name}-v1", ignore_unavailable=True)
+
+
+@pytest.fixture
+def reference_dir(tmp_path):
+    folder = tmp_path / "reference"
+    folder.mkdir()
+    write_jsonl(
+        folder / SEASONAL_REPORT_PAGES,
+        [{"year": 2018, "season": "Spring", "issue": 2018, "first": 148, "last": 184}],
+    )
+    write_jsonl(
+        folder / CLEMENTS,
+        [{"bird_name": "American Barn Owl", "alpha": "Owl, Barn", "family": "Barn-Owls"}],
+    )
+    return folder
+
+
+CHUNKS = [
+    chunk_row("2018-4-p10-0", "Two Oldsquaw on Lake Superior at Duluth.", printed_page=150),
+    chunk_row("2018-4-p2-0", "A Barn Owl nested in a silo.", printed_page=120),
+    chunk_row("2018-4-p1-0", "Contents and notices.", printed_page=None),
+]
+
+
+def run(client, alias, chunk_dir, reference_dir, embedder):
+    return {
+        path.stem: sections
+        for path, sections in index_folder(client, alias, chunk_dir, reference_dir, embedder)
+    }
+
+
+def text_hits(client, alias, query, kind="match"):
+    body = {"query": {kind: {"text": query}}}
+    return sorted(hit["_id"] for hit in client.search(index=alias, body=body)["hits"]["hits"])
+
+
+def tokens(client, alias, text):
+    response = client.indices.analyze(index=alias, body={"analyzer": SEARCH_ANALYZER, "text": text})
+    return {token["token"] for token in response["tokens"]}
+
+
+def test_index_counts_sections_and_reruns_without_duplicates(
+    client, alias, tmp_path, reference_dir, embedder
+):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS)
+
+    first = run(client, alias, chunk_dir, reference_dir, embedder)
+    run(client, alias, chunk_dir, reference_dir, embedder)
+
+    assert first["2018-4"] == {
+        Section.SEASONAL_REPORT: 1,
+        Section.ARTICLE: 1,
+        Section.UNKNOWN: 1,
+    }
+    assert client.count(index=alias)["count"] == len(CHUNKS)
+    assert client.get(index=alias, id="2018-4-p10-0")["_source"]["section"] == "seasonal_report"
+
+
+def test_rerun_deletes_chunks_the_file_no_longer_holds(
+    client, alias, tmp_path, reference_dir, embedder
+):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    other_issue = chunk_row("2018-3-p1-0", "Another issue.", issue=3)
+    other_year = chunk_row("2017-4-p1-0", "Another year.", year=2017)
+    write_jsonl(chunk_dir / "2018-3.jsonl", [other_issue])
+    write_jsonl(chunk_dir / "2017-4.jsonl", [other_year])
+    write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS)
+    run(client, alias, chunk_dir, reference_dir, embedder)
+
+    write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS[:2])
+    run(client, alias, chunk_dir, reference_dir, embedder)
+
+    ids = [hit["_id"] for hit in client.search(index=alias)["hits"]["hits"]]
+    assert sorted(ids) == sorted(
+        [other_issue["id"], other_year["id"], *(c["id"] for c in CHUNKS[:2])]
+    )
+
+
+def test_rerun_with_an_empty_chunk_file_deletes_that_issue(
+    client, alias, tmp_path, reference_dir, embedder
+):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS)
+    run(client, alias, chunk_dir, reference_dir, embedder)
+
+    write_jsonl(chunk_dir / "2018-4.jsonl", [])
+    counts = run(client, alias, chunk_dir, reference_dir, embedder)
+
+    assert counts["2018-4"].total() == 0
+    assert client.count(index=alias)["count"] == 0
+
+
+def test_current_and_historical_names_analyze_alike_and_find_each_other(
+    client, alias, tmp_path, reference_dir, embedder
+):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS)
+    run(client, alias, chunk_dir, reference_dir, embedder)
+
+    assert tokens(client, alias, "Long-tailed Duck") == tokens(client, alias, "Oldsquaw")
+    assert text_hits(client, alias, "Long-tailed Duck") == ["2018-4-p10-0"]
+    assert text_hits(client, alias, "American Barn Owl") == ["2018-4-p2-0"]
+
+
+def test_phrase_with_a_synonym_and_a_stop_word_finds_the_other_name(
+    client, alias, tmp_path, reference_dir, embedder
+):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS)
+    run(client, alias, chunk_dir, reference_dir, embedder)
+
+    phrase = "Long-tailed Duck on Lake Superior"
+    assert text_hits(client, alias, phrase, "match_phrase") == ["2018-4-p10-0"]
+
+
+def test_vector_search_finds_a_chunk_by_its_own_embedding(
+    client, alias, tmp_path, reference_dir, embedder
+):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS)
+    run(client, alias, chunk_dir, reference_dir, embedder)
+
+    [vector] = embedder.embed([CHUNKS[1]["text"]])
+    body = {"size": 1, "query": {"knn": {"embedding": {"vector": vector, "k": 1}}}}
+    [hit] = client.search(index=alias, body=body)["hits"]["hits"]
+    assert hit["_id"] == CHUNKS[1]["id"]
+
+
+def test_ensure_index_replaces_changed_synonyms_in_place(client, alias, embedder):
+    ensure_index(client, alias, embedder, ["Oldsquaw, Long-tailed Duck"])
+    ensure_index(client, alias, embedder, ["Blue Goose, Snow Goose"])
+
+    settings = client.indices.get_settings(index=alias)[f"{alias}-v1"]["settings"]["index"]
+    assert settings["analysis"]["filter"][SYNONYM_FILTER]["synonyms"] == ["Blue Goose, Snow Goose"]
+    assert tokens(client, alias, "Blue Goose") == tokens(client, alias, "Snow Goose")
+
+
+class OtherModel(FakeEmbedder):
+    model_name = "other-hash"
+
+
+def test_ensure_index_rejects_another_model_of_the_same_size(client, alias, embedder):
+    ensure_index(client, alias, embedder, [])
+    with pytest.raises(IndexModelError, match=r"from fake-hash \(8 dimensions\)"):
+        ensure_index(client, alias, OtherModel(), [])

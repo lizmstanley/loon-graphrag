@@ -49,6 +49,8 @@ The run sent 80 articles to `claude-haiku-5-5`, for 233,785 input and 40,819 out
 
 Early development.
 
+A [slide deck](https://lizstanley.com/loon-graphrag/deck/) walks through the project so far: the pipeline, search, species tagging, how it is scored, and the planned graph. Arrow keys move between slides and `n` shows the speaker notes. Its source is in [docs/deck](docs/deck/index.html). The one journal page it shows in full is from 1930 and in the public domain.
+
 ## Data
 
 The PDFs and the reference data are not in this repository. Point the pipeline at a local copy.

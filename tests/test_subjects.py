@@ -4,7 +4,7 @@ from collections import deque
 import pytest
 from conftest import chunk_row, write_jsonl
 
-from loon_graphrag.articles import Article, ChunkText
+from loon_graphrag.articles import Article, ChunkText, group_articles
 from loon_graphrag.issue import Issue
 from loon_graphrag.model_client import ModelReply, ModelRequest, Usage, cost
 from loon_graphrag.subjects import (
@@ -139,6 +139,20 @@ def test_render_cites_the_article_and_marks_each_page():
     ]
     assert text.count("[p. 141]") == 1
     assert text.index("[p. 142]") > text.index("Mallards swam") > text.index("[p. 141]")
+
+
+def test_a_split_note_is_sent_under_its_title_with_subjects_tied_to_the_heading():
+    chunks = [
+        ChunkText("2018-4-p5-0", ISSUE, 141, "Notes", "* * *\n\nRUFF AT ELKTON - A Ruff fed."),
+        ChunkText("2018-4-p5-1", ISSUE, 141, "Notes", "* * *\n\nMERLIN AT ELKTON - A Merlin."),
+    ]
+    tagged = {"2018-4-p5-0": ("Ruff",), "2018-4-p5-1": ("Merlin",)}
+    notes = group_articles(chunks, tagged, {}).articles
+    sent = request(notes[1], ())
+    assert "Heading: MERLIN AT ELKTON" in sent.turns[-1].text
+    assert "A Ruff fed" not in sent.turns[-1].text
+    assert "the heading names it or the article is mainly about it" in sent.system
+    assert "the birds of a trip or a day's list" in sent.system
 
 
 def test_render_leaves_out_an_unknown_issue():

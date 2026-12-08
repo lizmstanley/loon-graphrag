@@ -70,12 +70,14 @@ SYSTEM_PROMPT = """\
 You read one article or note from The Flicker or The Loon, the journal of the Minnesota \
 Ornithologists' Union, and decide which bird species it is about.
 
-A species is a subject when the article reports or studies that bird: a sighting, a \
-nest, a count, a behavior, a status account, or research on it. A species named only in \
-passing is not a subject: one compared with the subject, one in a list of other birds \
-seen on the same trip, prey or habitat context, or a name in a reference. A note about \
-one bird has one subject. An article can have several. An article about no species, \
-such as club business, has none.
+A species is a subject when the heading names it or the article is mainly about it: \
+the bird whose sighting, nest, count, behavior, status, or study the article is written \
+to report. Most notes have one subject, the bird their heading names. An article whose \
+heading names no species, such as a field trip account, has as subjects only the \
+species most of its text is about. These are not subjects, even when the text reports \
+them: species listed as also seen, the birds of a trip or a day's list, species \
+mentioned in passing, one compared with the subject, prey or habitat context, and a \
+name in a reference. An article about no species, such as club business, has none.
 
 Choose subjects only from the candidate species. A name tagger found them in the text \
 and gives each its current name, so the text may use an older name or show OCR errors.

@@ -55,6 +55,7 @@ def aou_row(bird_name: str, alpha: str, clements_name: str | None = None) -> dic
 AOU_ROWS = [
     aou_row("Common Loon", "Loon, Common"),
     aou_row("Long-tailed Duck", "Duck, Long-tailed"),
+    aou_row("Canada Jay", "Jay, Canada"),
     aou_row("Wood Duck", "Duck, Wood"),
     aou_row("Snow Goose", "Goose, Snow"),
     aou_row("Common Gallinule", "Gallinule, Common"),

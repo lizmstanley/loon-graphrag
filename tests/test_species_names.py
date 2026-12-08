@@ -34,9 +34,7 @@ def species(dictionary, name):
     ("name", "expected"),
     [
         pytest.param("Common Loon", (("Common Loon",), NameKind.CURRENT), id="current"),
-        pytest.param(
-            "Oldsquaw", (("Long-tailed Duck",), NameKind.HISTORICAL), id="curated-historical"
-        ),
+        pytest.param("Gray Jay", (("Canada Jay",), NameKind.HISTORICAL), id="curated-historical"),
         pytest.param(
             "Common Moorhen",
             (("Common Gallinule",), NameKind.HISTORICAL),

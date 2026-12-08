@@ -4,10 +4,13 @@ version = "0.1.0"
 description = "Hybrid search and knowledge graph over The Flicker and The Loon, the Minnesota Ornithologists' Union journal."
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
-dependencies = []
+dependencies = [
+    "httpx>=0.28",
+]
 
 [project.scripts]
 loon-extract = "loon_graphrag.extract:main"
+loon-fetch = "loon_graphrag.fetch:main"
 
 [project.optional-dependencies]
 extract = [

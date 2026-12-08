@@ -39,9 +39,11 @@ Note that the held-out score is mostly 2018, whose text is clean. I haven't yet 
 
 ### Article subjects
 
-`loon-subjects` asks Claude which tagged species each article is about. Over the 14 articles the index covers, precision is 0.349, recall 0.860, and F1 0.497. Recall is fine, and precision is the problem: 54 of the 69 false positives come from one 1984 article, where the model named 55 subject species and the index names one. Only 2 of the 14 articles are in held-out years, which is too few to report a held-out score.
+`loon-subjects` asks Claude which tagged species each article is about. Over the 26 articles the index covers, precision is 0.913, recall 0.933, and F1 0.923. 24 of them are in tuning years and only 2 are held out, which is too few to report a held-out score yet.
 
-The run sent 49 articles to `claude-haiku-5-5`, for 194,498 input and 65,858 output tokens. That's about $0.05 for the five issues, or about a cent per issue.
+The first version did much worse: precision 0.349 over 14 articles, mostly because one 1984 article got 55 subject species where the index names one. Tying subjects to each article's headline and splitting notes printed under one heading fixed that (#8). That article now gets one subject, Lesser Black-backed Gull.
+
+The run sent 80 articles to `claude-haiku-5-5`, for 233,785 input and 40,819 output tokens. That's about $0.04 for the five issues, under a cent per issue.
 
 ## Status
 

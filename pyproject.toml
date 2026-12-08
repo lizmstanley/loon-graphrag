@@ -14,6 +14,8 @@ loon-extract = "loon_graphrag.extract:main"
 loon-fetch = "loon_graphrag.fetch:main"
 loon-index = "loon_graphrag.index:main"
 loon-search = "loon_graphrag.search:main"
+loon-subjects = "loon_graphrag.subjects:main"
+loon-subjects-score = "loon_graphrag.subject_scores:main"
 loon-tag = "loon_graphrag.tagging:main"
 loon-tag-score = "loon_graphrag.tag_scores:main"
 
@@ -23,6 +25,9 @@ extract = [
 ]
 embed = [
     "sentence-transformers>=6.3.0",
+]
+model = [
+    "anthropic>=2.18",
 ]
 
 [dependency-groups]

@@ -176,6 +176,57 @@ It prints precision, recall, and F1 for species and for groups, for all pages, t
 - In some issues the index's page numbers sit a fixed number of pages from the printed page numbers. Each issue is scored at the shift, up to 6 pages either way, that agrees best with the index, when it beats no shift by at least 0.2 in F1. The report prints each issue's shift.
 - `--tune` changes one setting at a time over a grid, keeps a change only when species F1 on the tuning years goes up, and stops when a pass changes nothing. A current-name match keeps weight 1, and a capitalized name in body text must still reach the threshold under every match kind. Without that rule, tuning learns to drop historical names, because the species index leaves out many of the pages that use them. The tuning years are the years ending in 4 or 7, and every other year is held out, so the held-out score comes from years tuning never read.
 
+## Decide which species each article is about
+
+A species tag says a chunk names a bird. It can't tell the subject of a two-paragraph note documenting a first state record from a name in a list of other birds seen. `loon-subjects` groups each issue's chunks into its articles and notes, then asks a Claude model which tagged species each one is about and what kind of record it reports.
+
+```sh
+uv sync --extra model
+ant auth login                          # or set ANTHROPIC_API_KEY in your shell
+uv run loon-subjects --dry-run          # list the articles and what would be sent, free
+uv run loon-subjects                    # data/chunks and data/tags to data/subjects
+uv run loon-subjects --model claude-sonnet-5-5
+```
+
+The Anthropic SDK reads the key from `ant auth login`'s profile or from `ANTHROPIC_API_KEY`. Keep it in your shell or in `.env`, which git ignores; the code never logs it.
+
+It reads the chunk files and the tag files `loon-tag` writes, with the same names. An article starts where the chunk heading changes, and runs over the pages its heading carries on to. A heading for a part of an article, such as "Methods" or "Literature Cited", stays in the article before it. A title whose only text is "by" runs on under the author line, which extraction sometimes reads as a heading. Text on seasonal report pages is left out, since it is lists that the tags already cover, except an article's text that runs on to a report's first page under its own heading. The printed volume index is left out too. Seasonal report pages come from `seasonal_report_pages.jsonl` in `data/reference/`. Without that file, everything is sent and the command says so. It never reads the species index.
+
+Notes printed under one section heading, with their titles inline in the text, form one article, since extraction gives them no heading of their own. Each subject cites the page where its text starts, so a subject of such a section still points at its note. A species that is the subject of notes starting on different pages appears once for each page.
+
+An article's candidates are the species tagged on its chunks. The model sees the citation, heading, candidates, and text, with a marker at each printed page, and must choose subjects from the candidates. An article with no candidates isn't sent. The reply must follow a JSON schema, and is checked again in code. An invalid reply is sent back with the reason, up to 3 attempts.
+
+Each line of `data/subjects/<year>-<issue>.jsonl` holds one article:
+
+| Field | Meaning |
+|---|---|
+| `article_id` | the ID of its first chunk |
+| `year`, `volume`, `issue`, `first_page`, `last_page`, `heading` | its citation |
+| `chunk_ids`, `candidates` | its chunks and the species tagged on them |
+| `status` | `answered`; `no_candidates`, not sent; or `failed`, with the last `error` |
+| `subjects` | per subject species, the `page` where its text starts, its `record_kinds`, and the `counties` the text names |
+| `model`, `input_tokens`, `output_tokens`, `cached` | what answered, the tokens it took, and whether this run read it from the cache |
+
+A record kind is one of `first_state_record`, `rare_record`, `nesting`, `unusual_date`, `high_count`, `behavior`, `status_or_study`, or `other`.
+
+Each valid reply is cached in `data/model_cache/`, keyed by a hash of the model and everything the request sends, so a rerun pays only for articles that changed. The command exits non-zero when an article got no valid reply. Run it again to retry those.
+
+The log prints, per issue, the articles sent, the tokens, and the cost in dollars, both for this run and with no cache. The default model, `claude-haiku-5-5`, costs $0.10 per million input tokens and $0.50 per million output tokens. `--dry-run` prints the characters each issue would send, about 4 to a token. The five sample issues send 48 articles and about 350,000 characters, about 125,000 input tokens with the instructions. At an assumed 1,000 output tokens per article, thinking included, that is about a cent per issue, or a few dollars for the whole archive. This is an estimate from the dry run, not a measured cost.
+
+`--examples <file>` shows the model worked examples before each article. Each line holds an article's `year`, `issue`, `heading`, `first_page`, `last_page`, `candidates`, and `text`, and the `answer` it should get, as `{"subjects": [...]}`. Examples come only from tuning years, and the command refuses one from a held-out year, so the held-out score never sees its own answers. The file holds journal text, so keep it under `data/`.
+
+### Score against the species index
+
+`loon-subjects-score` compares the subjects with `article_index.jsonl` by volume and page:
+
+```sh
+uv run loon-subjects-score              # read data/subjects
+```
+
+An index entry belongs to the article whose pages hold its first page, the one that starts latest when two do. Articles that start on the same page score as one, as two notes sharing a page do. It scores only articles the index has an entry for, since the index leaves out many articles, most of all after 2000.
+
+It prints precision, recall, and F1 on the held-out years, which is the reported score, then the tuning years, all years, the held-out years without the Records Committee proceedings, and each decade of held-out years. The tuning years are the ones in `tag_settings.json`. Then it lists the species most often missed or extra, and the articles with the most disagreements. It also counts index entries on pages no article covers, articles with no index entry, failed articles, and index names that resolve to no single species.
+
 ## Development
 
 ```sh

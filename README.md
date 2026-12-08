@@ -8,7 +8,7 @@ The journal exists as scanned PDFs with no search. This project extracts layout-
 
 Early development.
 
-A slide deck in [docs/deck](docs/deck/index.html) walks through the project so far: the pipeline, search, species tagging, how it is scored, and the planned graph. Open `docs/deck/index.html` in a browser; arrow keys move between slides and `n` shows the speaker notes. The one journal page it shows in full is from 1930 and in the public domain.
+A [slide deck](https://lizstanley.com/loon-graphrag/deck/) walks through the project so far: the pipeline, search, species tagging, how it is scored, and the planned graph. Arrow keys move between slides and `n` shows the speaker notes. Its source is in [docs/deck](docs/deck/index.html). The one journal page it shows in full is from 1930 and in the public domain.
 
 ## Data
 

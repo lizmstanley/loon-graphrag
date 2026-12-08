@@ -13,6 +13,7 @@ dependencies = [
 loon-extract = "loon_graphrag.extract:main"
 loon-fetch = "loon_graphrag.fetch:main"
 loon-index = "loon_graphrag.index:main"
+loon-search = "loon_graphrag.search:main"
 
 [project.optional-dependencies]
 extract = [

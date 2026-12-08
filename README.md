@@ -95,6 +95,37 @@ curl -s localhost:9200/loon-chunks/_analyze -H 'content-type: application/json' 
 
 The integration tests index synthetic chunks into the OpenSearch at `OPENSEARCH_URL` (default `http://localhost:9200`) and skip when it is unreachable.
 
+## Search
+
+`loon-search` takes a question in plain words and prints the best-matching passages, each with its citation and section, query terms in bold:
+
+```sh
+uv sync --extra embed
+uv run loon-search "Roseate Spoonbill Bloomington"
+uv run loon-search "loons nesting on rafts" --years 1964-1990 --section article
+uv run loon-search "Oldsquaw" --journal "The Flicker" --size 5
+```
+
+Each result reads `<rank>. *The Loon* Vol. 90, No. 4 (2018), p. 141 · <section>`, then the heading and up to two passages from the chunk.
+
+Each query runs two searches at once and merges them:
+
+- Keyword search on the chunk text and heading. It tolerates a wrong letter in a word of three to five letters and two in a longer word, so OCR misreads still match. Words of one or two letters, such as initials, must match exactly. It finds current and historical bird names alike.
+- Vector search on the query's embedding, which finds passages that describe the idea in other words. The query is embedded with the model the index records, so it always matches the indexed vectors.
+
+The `loon-chunks-hybrid` search pipeline merges the two lists with reciprocal rank fusion: a passage scores by its rank in each list, not by raw scores that are not comparable. `loon-index` creates or updates the pipeline.
+
+| Option | Meaning |
+|---|---|
+| `--years` | a year or a range, such as `1957` or `1950-1959` |
+| `--journal` | `The Flicker` or `The Loon` |
+| `--section` | `seasonal_report`, `article`, or `unknown` |
+| `--size` | results to print, 10 by default, at most 100 |
+
+A chunk with no printed page number cites its PDF page instead, as in `PDF p. 5`.
+
+Python code calls `loon_graphrag.search.search(client, embedder, query, filters)`, which returns `SearchResult` objects with the citation fields, the passage, and the fused score.
+
 ## Development
 
 ```sh

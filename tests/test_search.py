@@ -1,0 +1,146 @@
+import pytest
+
+from loon_graphrag.search import (
+    MAX_SIZE,
+    SearchFilters,
+    SearchQueryError,
+    SearchResult,
+    SearchSizeError,
+    SearchYearsError,
+    format_citation,
+    main,
+    result_from_hit,
+    search,
+    search_body,
+)
+from loon_graphrag.sections import Section
+
+VECTOR = [0.6, 0.8]
+
+
+def subqueries(body):
+    keyword, knn = body["query"]["hybrid"]["queries"]
+    return keyword["bool"], knn["knn"]["embedding"]
+
+
+def result(**fields):
+    defaults = {
+        "id": "2018-4-p12-0",
+        "journal": "The Loon",
+        "year": 2018,
+        "volume": 90,
+        "issue": 4,
+        "pdf_page": 12,
+        "printed_page": 141,
+        "section": Section.ARTICLE,
+        "heading": "Notes of Interest",
+        "passage": "A Roseate Spoonbill",
+        "score": 0.03,
+    }
+    return SearchResult(**{**defaults, **fields})
+
+
+def test_keyword_match_is_fuzzy_on_text_and_heading():
+    keyword, _ = subqueries(search_body("Rosate Spoonbil", VECTOR, SearchFilters(), 10))
+    match = keyword["must"]["multi_match"]
+    assert match == {
+        "query": "Rosate Spoonbil",
+        "fields": ["text", "heading"],
+        "fuzziness": "AUTO",
+    }
+
+
+def test_knn_takes_the_query_vector_and_result_count():
+    _, knn = subqueries(search_body("loons", VECTOR, SearchFilters(), 7))
+    assert knn == {"vector": VECTOR, "k": 7}
+
+
+def test_filters_apply_to_both_keyword_and_vector_results():
+    filters = SearchFilters(years=range(1950, 1960), journal="The Flicker", section=Section.ARTICLE)
+    keyword, knn = subqueries(search_body("loons", VECTOR, filters, 10))
+    expected = [
+        {"range": {"year": {"gte": 1950, "lte": 1959}}},
+        {"term": {"journal": "The Flicker"}},
+        {"term": {"section": "article"}},
+    ]
+    assert keyword["filter"] == expected
+    assert knn["filter"] == {"bool": {"filter": expected}}
+
+
+def test_one_year_filters_to_that_year():
+    keyword, _ = subqueries(
+        search_body("loons", VECTOR, SearchFilters(years=range(1957, 1958)), 10)
+    )
+    assert keyword["filter"] == [{"range": {"year": {"gte": 1957, "lte": 1957}}}]
+
+
+def test_highlights_text_and_returns_a_passage_when_no_term_matches():
+    highlight = search_body("loons", VECTOR, SearchFilters(), 10)["highlight"]
+    assert highlight["pre_tags"] == highlight["post_tags"] == ["**"]
+    assert highlight["fields"]["text"]["no_match_size"] > 0
+
+
+def test_citation_names_journal_volume_issue_year_and_printed_page():
+    assert format_citation(result()) == "*The Loon* Vol. 90, No. 4 (2018), p. 141"
+
+
+def test_citation_without_a_printed_page_cites_the_pdf_page():
+    cited = format_citation(
+        result(journal="The Flicker", year=1957, volume=29, issue=3, printed_page=None, pdf_page=5)
+    )
+    assert cited == "*The Flicker* Vol. 29, No. 3 (1957), PDF p. 5"
+
+
+def test_result_from_hit_joins_highlight_fragments():
+    hit = {
+        "_id": "2018-4-p12-0",
+        "_score": 0.032,
+        "_source": {
+            "journal": "The Loon",
+            "year": 2018,
+            "volume": 90,
+            "issue": 4,
+            "pdf_page": 12,
+            "printed_page": 141,
+            "section": "seasonal_report",
+            "heading": None,
+        },
+        "highlight": {"text": ["a **Roseate Spoonbill**", "in **Bloomington**"]},
+    }
+    assert result_from_hit(hit) == result(
+        section=Section.SEASONAL_REPORT,
+        heading=None,
+        passage="a **Roseate Spoonbill** … in **Bloomington**",
+        score=0.032,
+    )
+
+
+@pytest.mark.parametrize(
+    ("query", "filters", "size", "error"),
+    [
+        pytest.param("  ", None, 10, SearchQueryError, id="blank query"),
+        pytest.param("loons", None, 0, SearchSizeError, id="no results asked"),
+        pytest.param("loons", None, MAX_SIZE + 1, SearchSizeError, id="too many results"),
+        pytest.param(
+            "loons", SearchFilters(years=range(1960, 1950)), 10, SearchYearsError, id="empty years"
+        ),
+    ],
+)
+def test_search_rejects_bad_input_before_calling_opensearch(embedder, query, filters, size, error):
+    with pytest.raises(error):
+        search(None, embedder, query, filters, size=size)
+    assert embedder.batches == []
+
+
+@pytest.mark.parametrize(
+    "argv", [["  "], ["loons", "--size", "0"]], ids=["blank query", "no results asked"]
+)
+def test_cli_rejects_bad_input_before_connecting_or_loading_a_model(monkeypatch, argv):
+    def fail(*_args, **_kwargs):
+        raise AssertionError("called before input was checked")
+
+    monkeypatch.setattr("loon_graphrag.search.SentenceTransformerEmbedder", fail)
+    monkeypatch.setattr("opensearchpy.OpenSearch", fail)
+    with pytest.raises(SystemExit) as exit_info:
+        main(argv)
+    assert exit_info.value.code == 2

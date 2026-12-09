@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from loon_graphrag.embed import Embedder, SentenceTransformerEmbedder
@@ -17,6 +17,7 @@ from loon_graphrag.index import (
 )
 from loon_graphrag.issue import FLICKER, LOON
 from loon_graphrag.pages import PageSource
+from loon_graphrag.question_dates import read_dates
 from loon_graphrag.sections import Section
 
 if TYPE_CHECKING:
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 
 DEFAULT_SIZE = 10
 MAX_SIZE = 100
+RANKED_YEAR_BOOST = 3.0
 HIGHLIGHT_START = "**"
 HIGHLIGHT_END = "**"
 FRAGMENT_SEPARATOR = " … "
@@ -127,15 +129,21 @@ def cite(journal: str, volume: int, issue: int | None, year: int, pages: str) ->
 
 
 def search_body(
-    query: str, vector: Sequence[float], filters: SearchFilters, size: int
+    query: str,
+    vector: Sequence[float],
+    filters: SearchFilters,
+    size: int,
+    ranked_year: int | None = None,
 ) -> dict[str, Any]:
     """
     A hybrid query: a fuzzy keyword match on the text and heading, so OCR misreads one
     or two letters off still match, and a k-NN match on the query's embedding. Each
     applies the filters itself, so both lists hold `size` matching chunks to fuse.
+
+    @param ranked_year: keyword matches from this year's volume rank above the rest.
     """
     clauses = _filter_clauses(filters)
-    keyword = {
+    keyword: dict[str, Any] = {
         "bool": {
             "must": {
                 "multi_match": {"query": query, "fields": ["text", "heading"], "fuzziness": "AUTO"}
@@ -143,6 +151,10 @@ def search_body(
             "filter": clauses,
         }
     }
+    if ranked_year is not None:
+        keyword["bool"]["should"] = {
+            "term": {"year": {"value": ranked_year, "boost": RANKED_YEAR_BOOST}}
+        }
     knn: dict[str, Any] = {"vector": list(vector), "k": size}
     if clauses:
         knn["filter"] = {"bool": {"filter": clauses}}
@@ -221,7 +233,9 @@ def search(
 ) -> list[SearchResult]:
     """
     Rank chunks by reciprocal rank fusion of keyword and vector results, in the search
-    pipeline `loon-index` creates.
+    pipeline `loon-index` creates. Years and seasons in the query become filters, as
+    `read_dates` reads them, and only the rest of its words are searched. A filter the
+    caller passes wins over one read from the query.
 
     @param embedder: the model the index was built with, as `indexed_model` names it.
     @returns up to `size` results, best first.
@@ -229,10 +243,18 @@ def search(
     """
     filters = filters or SearchFilters()
     check_input(query, filters, size)
-    [vector] = embedder.embed([query])
+    dates = read_dates(query)
+    is_question_years = filters.years is None and dates.years is not None
+    filters = replace(
+        filters,
+        years=dates.years if is_question_years else filters.years,
+        section=filters.section or dates.section,
+    )
+    ranked_year = dates.ranked_year if is_question_years else None
+    [vector] = embedder.embed([dates.text])
     response = client.search(
         index=alias,
-        body=search_body(query, vector, filters, size),
+        body=search_body(dates.text, vector, filters, size, ranked_year),
         search_pipeline=search_pipeline_name(alias),
     )
     return [result_from_hit(hit) for hit in response["hits"]["hits"]]

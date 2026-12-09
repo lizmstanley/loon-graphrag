@@ -3,6 +3,7 @@ import pytest
 from loon_graphrag.pages import PageSource
 from loon_graphrag.search import (
     MAX_SIZE,
+    RANKED_YEAR_BOOST,
     SearchFilters,
     SearchQueryError,
     SearchResult,
@@ -77,6 +78,12 @@ def test_one_year_filters_to_that_year():
     assert keyword["filter"] == [{"range": {"year": {"gte": 1957, "lte": 1957}}}]
 
 
+def test_ranked_year_scores_its_keyword_matches_higher():
+    keyword, _ = subqueries(search_body("loons", VECTOR, SearchFilters(), 10, ranked_year=1990))
+    assert keyword["should"] == {"term": {"year": {"value": 1990, "boost": RANKED_YEAR_BOOST}}}
+    assert "should" not in subqueries(search_body("loons", VECTOR, SearchFilters(), 10))[0]
+
+
 def test_highlights_text_and_returns_a_passage_when_no_term_matches():
     highlight = search_body("loons", VECTOR, SearchFilters(), 10)["highlight"]
     assert highlight["pre_tags"] == highlight["post_tags"] == ["**"]
@@ -123,6 +130,68 @@ def test_result_from_hit_joins_highlight_fragments():
         passage="a **Roseate Spoonbill** … in **Bloomington**",
         score=0.032,
     )
+
+
+class RecordingClient:
+    def __init__(self):
+        self.bodies = []
+
+    def search(self, index, body, search_pipeline):
+        self.bodies.append(body)
+        return {"hits": {"hits": []}}
+
+
+@pytest.mark.parametrize(
+    ("query", "filters", "searched", "years", "section", "ranked_year"),
+    [
+        pytest.param(
+            "Canada Jay 1990", None, "Canada Jay", (1990, 1991), None, 1990, id="bare year"
+        ),
+        pytest.param(
+            "Fall 1984 seasonal report",
+            None,
+            "Fall seasonal report",
+            (1984, 1985),
+            "seasonal_report",
+            None,
+            id="season with a year",
+        ),
+        pytest.param(
+            "Canada Jay 1990",
+            SearchFilters(years=range(1964, 2000)),
+            "Canada Jay",
+            (1964, 1999),
+            None,
+            None,
+            id="caller years win",
+        ),
+        pytest.param(
+            "Fall 1984 seasonal report",
+            SearchFilters(section=Section.ARTICLE),
+            "Fall seasonal report",
+            (1984, 1985),
+            "article",
+            None,
+            id="caller section wins",
+        ),
+        pytest.param("Canada Jay", None, "Canada Jay", None, None, None, id="no date"),
+    ],
+)
+def test_search_reads_dates_from_the_query(
+    embedder, query, filters, searched, years, section, ranked_year
+):
+    client = RecordingClient()
+    search(client, embedder, query, filters)
+    keyword, _ = subqueries(client.bodies[0])
+    expected = []
+    if years is not None:
+        expected.append({"range": {"year": {"gte": years[0], "lte": years[1]}}})
+    if section is not None:
+        expected.append({"term": {"section": section}})
+    assert embedder.batches == [[searched]]
+    assert keyword["must"]["multi_match"]["query"] == searched
+    assert keyword["filter"] == expected
+    assert keyword.get("should", {}).get("term", {}).get("year", {}).get("value") == ranked_year
 
 
 class FakeClient:

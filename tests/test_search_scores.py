@@ -117,8 +117,10 @@ def test_scopes_split_years_journals_and_kinds():
         "The Loon": 1.0,
         "article": 0.0,
         "article / The Flicker": 0.0,
+        "article / tuning years": 0.0,
         "species-year": 1.0,
         "species-year / The Loon": 1.0,
+        "species-year / held-out years": 1.0,
     }
 
 

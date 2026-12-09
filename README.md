@@ -6,7 +6,9 @@ The journal exists as scanned PDFs with no search. This project extracts layout-
 
 ## Results so far
 
-These numbers come from five sample issues: 1936 No. 2, 1957 No. 3, 1964 No. 1, 1984 No. 4, and 2018 No. 4, which make 952 chunks. Ground truth is the MOU's published species index, built by hand over decades, which lists the species on each page and the subject species of each article. The full archive hasn't been run yet. The Neo4j graph holds the reference data but no chunks yet, and the MCP server isn't built.
+Ground truth is the MOU's published species index, built by hand over decades, which lists the species on each page and the subject species of each article. The tagging and subject numbers below come from 17 years of the journal (the five sample issues plus twelve more years from 1950 to 2014), scored without retuning on 11 held-out years. The Neo4j graph is seeded from the reference data (17,020 pages, 3,672 articles, 375 issues, 87 counties, and 2,487 bird names pointing at 2,304 species; full load in ~44 seconds). Full-archive indexing and the MCP server come next.
+
+For the full write-up, see [Making 95 years of The Loon searchable](https://lizstanley.com/blog/searching-the-loon/).
 
 ### Search
 
@@ -26,30 +28,34 @@ $ uv run loon-search "Lesser Black-backed Gull first state record" --size 3
 
 ### Species tagging
 
-`loon-tag` finds the species named on each page, under current names, historical names, banding codes, and OCR slips. Scored per page against the species index:
+`loon-tag` finds the species named on each page, under current names, historical names, banding codes, and OCR slips. Weights were tuned on 1957, 1964, and 1984, then scored across all 17 years without retuning:
 
 | Pages | Count | Precision | Recall | F1 |
 |---|---:|---:|---:|---:|
-| Held-out years (1936, 2018) | 57 | 0.918 | 0.972 | 0.944 |
-| Tuning years (1957, 1964, 1984) | 120 | 0.819 | 0.936 | 0.874 |
-| *The Flicker* (1936, 1957) | 45 | 0.620 | 0.958 | 0.753 |
-| *The Loon* (1964, 1984, 2018) | 132 | 0.908 | 0.947 | 0.927 |
+| Held-out years | 1,768 | 0.860 | 0.918 | 0.888 |
+| Tuning years | 728 | 0.896 | 0.965 | 0.929 |
+| *The Flicker* (1936 to 1962) | 291 | 0.552 | 0.666 | 0.604 |
+| *The Loon* (1964 to 2018) | 2,205 | 0.900 | 0.953 | 0.926 |
 
-Note that the held-out score is mostly 2018, whose text is clean. I haven't yet sorted out how much of *The Flicker*'s low precision is tagger errors and how much is gaps in the index.
+Most of *The Flicker*'s gap comes from fixed page-number shifts in the published index rather than tagging errors: widening the scorer's constant per-issue shift tolerance from 6 to 14 pages brings *The Flicker* to F1 0.784 and the held-out years to F1 0.908.
 
 ### Article subjects
 
-`loon-subjects` asks Claude which tagged species each article is about. Over the 26 articles the index covers, precision is 0.913, recall 0.933, and F1 0.923. 24 of them are in tuning years and only 2 are held out, which is too few to report a held-out score yet.
+`loon-subjects` asks Claude which tagged species each article is about. After tying subjects to each article's headline and splitting notes sections on their titles (#8), the 17-year run sent 1,233 articles for $0.66 total (about 4 cents per journal year):
 
-The first version did much worse: precision 0.349 over 14 articles, mostly because one 1984 article got 55 subject species where the index names one. Tying subjects to each article's headline and splitting notes printed under one heading fixed that (#8). That article now gets one subject, Lesser Black-backed Gull.
+| Articles | Count | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|
+| Held-out years | 236 | 0.890 | 0.723 | 0.798 |
+| Tuning years | 118 | 0.886 | 0.832 | 0.858 |
+| Held-out, without Records Committee reports | 229 | 0.884 | 0.840 | 0.861 |
 
-The run sent 80 articles to `claude-haiku-5-5`, for 233,785 input and 40,819 output tokens. That's about $0.04 for the five issues, under a cent per issue.
+Seven Records Committee proceedings reports (which each review 15 to 25 species) account for 97 of the 171 missed species on held-out years, a definition issue rather than a model failure.
 
 ## Status
 
-Early development.
+Active development: extraction, OpenSearch hybrid search, species tagging, LLM subject detection, search scoring, and the Neo4j reference graph are built; full-archive indexing and the MCP server are next.
 
-A [slide deck](https://lizstanley.com/loon-graphrag/deck/) walks through the project so far: the pipeline, search, species tagging, how it is scored, and the planned graph. Arrow keys move between slides and `n` shows the speaker notes. Its source is in [docs/deck](docs/deck/index.html). The one journal page it shows in full is from 1930 and in the public domain.
+A [slide deck](https://lizstanley.com/loon-graphrag/deck/) walks through the project so far: the pipeline, search, species tagging, how it is scored, and the loaded graph. Arrow keys move between slides and `n` shows the speaker notes. Its source is in [docs/deck](docs/deck/index.html). The one journal page it shows in full is from 1930 and in the public domain.
 
 ## Data
 

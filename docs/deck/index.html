@@ -171,10 +171,10 @@ x-connector{color:var(--yellow);border-width:3px;}
 <svg class="flowarrow" width="40" height="24" viewBox="0 0 40 24" aria-hidden="true"><line x1="0" y1="12" x2="30" y2="12" stroke="#F5C842" stroke-width="3"/><polygon points="28,4 40,12 28,20" fill="#F5C842"/></svg>
 <div class="step"><p>What each article is about</p></div>
 <svg class="flowarrow" width="40" height="24" viewBox="0 0 40 24" aria-hidden="true"><line x1="0" y1="12" x2="30" y2="12" stroke="#F5C842" stroke-width="3"/><polygon points="28,4 40,12 28,20" fill="#F5C842"/></svg>
-<div class="step plan"><p>Graph and questions (planned)</p></div>
+<div class="step plan"><p>Graph (from the index) and questions (planned)</p></div>
 </div>
 <p class="lead">Each step is its own command with files in between, so any step can be rerun on its own. Search and species tagging both read the page text.</p>
-<aside>Solid boxes are built and run on five sample issues: 1936, 1957, 1964, 1984 and 2018. Dashed is planned.</aside>
+<aside>Solid boxes are built and run on five sample issues: 1936, 1957, 1964, 1984 and 2018. Dashed is partly built: the graph is loaded from the species index, and links from the text and the question server are planned.</aside>
 </section>
 
 <section data-n="6" id="extract" class="alt">
@@ -300,7 +300,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <li>A graph stores things and how they relate</li>
 <li>Things are <span class="accent">nodes</span> (circles); relationships are <span class="accent">edges</span> (arrows)</li>
 <li>Here: species, names, pages, articles, issues and counties</li>
-<li>Built from the species index and the extracted text <span class="teal">(planned)</span></li>
+<li>Loaded from the species index: 17,020 pages, 3,672 articles, 2,487 bird names; links from the text <span class="teal">(planned)</span></li>
 </ul>
 </div>
 <svg class="gsvg" width="900" height="670" viewBox="0 -30 900 670" aria-label="Example graph: an article about Lesser Black-backed Gull, on page 240, in the 1984 No. 4 issue, in St. Louis County, and the gull in the gull family">
@@ -361,7 +361,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 </section>
 
 <section data-n="15" id="cypher">
-<h2 class="title">Example Graph Query <span class="teal">(planned)</span></h2>
+<h2 class="title">Example Graph Query</h2>
 <div class="code">
 <p class="cm">// Every page that mentions the Canada Jay, under any name</p>
 <p><span class="cmd">MATCH</span> (s:Taxon {name: "Canada Jay"})&lt;-[:REFERS_TO]-(n:TaxonName)</p>
@@ -372,6 +372,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <ul class="pts">
 <li>Neo4j, queried with Cypher: arrows in the query follow the arrows in the picture</li>
 <li>The same walk works for any species, and for counties and articles</li>
+<li>Today it returns 627 pages, all under Canada Jay, since the index uses current names; Gray Jay pages arrive when text tags load</li>
 </ul>
 <aside>Same diagram as the last slide, written as a query. For a non-technical audience this slide can be skipped.</aside>
 </section>
@@ -396,7 +397,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <ul class="pts" style="font-size:32px">
 <li>Every rerun is safe: chunk IDs are stable, documents are replaced in place, and ones a file no longer holds are deleted</li>
 <li>AI replies are cached by a hash of the request, so a rerun pays only for articles that changed</li>
-<li>Python, with unit and integration tests; CI runs lint, format and tests against a real OpenSearch</li>
+<li>Python, with unit and integration tests; CI runs lint, format and tests against a real OpenSearch and Neo4j</li>
 </ul>
 <aside>Each command is its own step with files in between, so I can rerun one step, or look at its output, without running the rest. Heavy pieces (the layout model, the embedding model, the AI SDK) are optional installs, so the default install stays light. The index records which embedding model built it and refuses another, so search never mixes vectors from two models.</aside>
 </section>
@@ -430,11 +431,10 @@ x-connector{color:var(--yellow);border-width:3px;}
 <section data-n="20" id="next">
 <h2 class="title">What’s Next</h2>
 <ul class="pts">
-<li>Run every public year, about 11 GB of PDFs, not just five sample issues</li>
-<li>Score article subjects on more held-out years</li>
-<li>Load the graph from the species index and the text</li>
-<li>Score search against the index, with and without the graph</li>
-<li>Link records to counties, then build the question-answering server</li>
+<li>Run every public year, not just five sample issues <span class="teal">(in progress)</span></li>
+<li>Score search against the index <span class="teal">(in progress)</span></li>
+<li>Link the graph to the text: species tags, article subjects, counties</li>
+<li>Build the question-answering server</li>
 </ul>
 <aside>Downloads go one file at a time, five seconds apart, to be kind to the MOU’s shared hosting.</aside>
 </section>

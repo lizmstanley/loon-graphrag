@@ -6,7 +6,9 @@ The journal exists as scanned PDFs with no search. This project extracts layout-
 
 ## Results so far
 
-These numbers come from the full public archive, 1929 to 2024: 373 PDFs (372 single issues and the whole of 1935), 16,800 PDF pages, and 76,476 chunks. Ground truth is the MOU's published species index, built by hand over decades, which lists the species on each page and the subject species of each article. The Neo4j graph holds the reference data but no chunks yet, and the MCP server isn't built.
+These numbers come from the full public archive, 1929 to 2024: 373 PDFs (372 single issues and the whole of 1935), 16,800 PDF pages, and 76,476 chunks. Ground truth is the MOU's published species index, built by hand over decades, which lists the species on each page and the subject species of each article. The Neo4j graph is seeded from the reference data (17,020 pages, 3,672 articles, 375 issues, 87 counties, and 2,487 bird names pointing at 2,304 species; a full load takes about 44 seconds), but holds no chunks yet. The MCP server isn't built.
+
+For the full write-up, see [Making 95 years of The Loon searchable](https://lizstanley.com/blog/searching-the-loon/).
 
 ### Full-archive run
 
@@ -83,9 +85,9 @@ The first version did much worse: precision 0.349 over 14 articles, mostly becau
 
 ## Status
 
-Early development.
+Active development: extraction, OpenSearch hybrid search, species tagging, LLM subject detection, search scoring, and the Neo4j reference graph are built, and the full public archive is extracted and indexed. Answering questions with citations and the MCP server are next.
 
-A [slide deck](https://lizstanley.com/loon-graphrag/deck/) walks through the project so far: the pipeline, search, species tagging, how it is scored, and the planned graph. Arrow keys move between slides and `n` shows the speaker notes. Its source is in [docs/deck](docs/deck/index.html). The one journal page it shows in full is from 1930 and in the public domain.
+A [slide deck](https://lizstanley.com/loon-graphrag/deck/) walks through the project so far: the pipeline, search, species tagging, how it is scored, and the loaded graph. Arrow keys move between slides and `n` shows the speaker notes. Its source is in [docs/deck](docs/deck/index.html). The one journal page it shows in full is from 1930 and in the public domain.
 
 ## Data
 

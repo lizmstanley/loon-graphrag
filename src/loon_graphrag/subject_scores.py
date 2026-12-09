@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
 from pathlib import Path
 
-from loon_graphrag.issue import FIRST_VOLUME_YEAR
+from loon_graphrag.issue import FIRST_LOON_YEAR, FIRST_VOLUME_YEAR
 from loon_graphrag.jsonl import field, optional_field, read_rows
 from loon_graphrag.species_names import NameDictionary, load_names, normalize
 from loon_graphrag.subjects import DEFAULT_SUBJECT_DIR, Status
@@ -191,7 +191,8 @@ def _is_within(records: Sequence[SubjectRecord], page: int) -> bool:
 
 def report(alignment: Alignment, tune_years: Set[int], top: int) -> list[str]:
     """Scores on the held-out years, which the reported score comes from, then the
-    tuning years, each decade of held-out years, and the largest disagreements."""
+    tuning years, the held-out years of each journal and each decade, and the largest
+    disagreements."""
 
     def held_out(key: PageKey) -> bool:
         return _year(key) not in tune_years
@@ -205,6 +206,8 @@ def report(alignment: Alignment, tune_years: Set[int], top: int) -> list[str]:
             "held-out, no RC",
             lambda key: held_out(key) and not _is_records_committee(alignment, key),
         ),
+        ("held-out Flicker", lambda key: held_out(key) and _year(key) < FIRST_LOON_YEAR),
+        ("held-out Loon", lambda key: held_out(key) and _year(key) >= FIRST_LOON_YEAR),
         *((f"held-out {d}s", _in_decade(d, held_out)) for d in decades),
     ]
     lines = [

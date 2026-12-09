@@ -16,6 +16,7 @@ from loon_graphrag.index import (
     search_pipeline_name,
 )
 from loon_graphrag.issue import FLICKER, LOON
+from loon_graphrag.pages import PageSource
 from loon_graphrag.sections import Section
 
 if TYPE_CHECKING:
@@ -33,6 +34,7 @@ RESULT_FIELDS = (
     "issue",
     "pdf_page",
     "printed_page",
+    "page_source",
     "section",
     "heading",
 )
@@ -77,6 +79,7 @@ class SearchResult:
     issue: int | None
     pdf_page: int
     printed_page: int | None
+    page_source: PageSource
     section: Section
     heading: str | None
     passage: str
@@ -153,6 +156,7 @@ def result_from_hit(hit: dict[str, Any]) -> SearchResult:
         issue=source["issue"],
         pdf_page=source["pdf_page"],
         printed_page=source["printed_page"],
+        page_source=PageSource(source["page_source"]),
         section=Section(source["section"]),
         heading=source["heading"],
         passage=FRAGMENT_SEPARATOR.join(hit["highlight"]["text"]),

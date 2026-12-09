@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 ARTICLE_INDEX = "article_index.jsonl"
 DEFAULT_TOP = 15
-_RECORDS_COMMITTEE = re.compile(r"records committee", re.IGNORECASE)
+RECORDS_COMMITTEE = re.compile(r"records committee", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -231,7 +231,7 @@ def _in_decade(decade: int, held_out: Callable[[PageKey], bool]) -> Callable[[Pa
 
 
 def _is_records_committee(alignment: Alignment, key: PageKey) -> bool:
-    return any(_RECORDS_COMMITTEE.search(headline) for headline in alignment.headlines[key])
+    return any(RECORDS_COMMITTEE.search(headline) for headline in alignment.headlines[key])
 
 
 def _disagreements(alignment: Alignment, top: int) -> Iterator[str]:

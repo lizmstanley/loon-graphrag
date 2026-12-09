@@ -2,7 +2,7 @@
 
 The MOU's published species index, built by hand over decades, and the reference lists that go with it are a set of small files: a species index of journal articles, a species-by-page index for every year, seasonal report page ranges, issue start pages, the AOS and Clements checklists, and the county list. That's enough to seed the Neo4j graph and to grade search, before any LLM reads a page of the journal.
 
-This doc covers how each reference file becomes nodes and relationships, how bird names resolve to one taxon, and how we'll measure search against the indexes. `loon-graph` builds the seed as described here; the counts below are what it loaded on 2026-12-08. Chunk nodes and the evaluation harness come later.
+This doc covers how each reference file becomes nodes and relationships, how bird names resolve to one taxon, and how we'll measure search against the indexes. `loon-graph` builds the seed as described here; the counts below are what it loaded on 2026-12-08. `loon-search-score` builds and runs the evaluation set. Chunk nodes come later.
 
 TL;DR: the indexes already use current names almost everywhere, so name resolution is mostly a problem for the journal text, which uses older names than the indexes do.
 
@@ -167,11 +167,11 @@ The question the evaluation answers: for a question about the journal, does sear
 | `seasonal-report` | `seasonal_report_pages` | "<season> <year> seasonal report" | first to last in the publication year's volume |
 | `species-season` | `seasonal_report_pages` and `species_pages` | "<species> <season> <year>" | `species_pages` pages for the species in the publication year that fall inside the report's range |
 
-`article` leaves out the Records Committee proceedings and any headline shared by more than one article, which leaves 3,493 headlines that identify one article. `species-year` and `species-season` use only names that resolve, and skip the group names. `historical-name` is the one that tests name resolution end to end: "Gray Jay 1990" should find the same pages as "Canada Jay 1990".
+`article` leaves out the Records Committee proceedings and any headline shared by more than one article. Headlines compare by the article key's slug, so this leaves 3,477 headlines that identify one article. `species-year` and `species-season` use only names that resolve, and skip the group names. `historical-name` is the one that tests name resolution end to end: "Gray Jay 1990" should find the same pages as "Canada Jay 1990". It uses the renamed and lumped rows of the synonym file that resolve to one taxon, and takes the change year from the row's note ("AOS 2018"); a note with no year, such as "Older AOU name", allows every year. `seasonal-report` and `species-season` skip the reports with a blank season or a first page of 0. In `species-season`, the year in the query is the season's, and the pages are in the publication year's volume.
 
 ### What counts as correct
 
-A returned chunk is correct when its volume (year minus 1928) and printed page are in the query's relevant pages. Results are collapsed to distinct pages before scoring, so three chunks from one page count once. A chunk with printed page method `none` can't be correct, and chunks with `inferred` pages are scored but also reported on their own, since an inferred page can be off by one.
+A returned chunk is correct when its volume (year minus 1928) and printed page are in the query's relevant pages. Search returns 10 chunks, and they're collapsed to distinct pages before scoring, so three chunks from one page count once. A chunk with printed page method `none` can't be correct, and chunks with `inferred` pages are scored but also reported on their own, since an inferred page can be off by one: the run counts returned pages by page source and how many of each were relevant.
 
 ### Metrics
 
@@ -179,13 +179,13 @@ A returned chunk is correct when its volume (year minus 1928) and printed page a
 - Recall@10 is the share of a query's relevant pages found in the top 10. It matters for `species-year`, where one query can have several pages.
 - MRR@10 is the mean of 1 over the rank of the first relevant page, 0 when none is in the top 10.
 
-Each metric is reported per query kind and per era, *The Flicker* (1929 to 1963) and *The Loon* (1964 on), because OCR quality and layout differ so much between them. Numbers for one kind across both eras would hide that.
+Each metric is reported per query kind and per era, *The Flicker* (1929 to 1963) and *The Loon* (1964 on), because OCR quality and layout differ so much between them. Numbers for one kind across both eras would hide that. Held-out and tuning years are reported apart too, using the tuning years tagging and subjects use, so search isn't tuned on years held out elsewhere.
 
 ### Limiting to extracted issues
 
-The harness reads which issues exist under the chunk folder, gets each issue's page range from `issue_pages` as described for `Issue` above, and keeps a query only when every relevant page falls in an extracted issue. Dropped queries are counted by kind, so a small set is visible as small.
+The harness reads the printed pages the chunks under the chunk folder cite, by a `header` or `inferred` page, and keeps a query only when a chunk cites every relevant page. It doesn't use the issue page ranges from `issue_pages`: in 1942 to 1950 their start pages sit 6 to 10 pages off the running headers, so a range-based filter keeps pages no chunk holds and drops pages one does. A page with no printed number can't be cited, so a query on one could never score. Dropped queries are counted by kind, so a small set is visible as small.
 
-Sampling is stratified by query kind and decade with a fixed seed, and the generated set is written to a file with each query's source rows, so two runs compare against the same questions. It's regenerated only when the set of extracted issues changes. The set is derived from the MOU's published index, so it lives under `data/` with the chunks, and only the generator goes in git.
+Sampling is stratified by query kind and decade with a fixed seed, and the generated set is written to a file with each query's source rows, so two runs compare against the same questions. It's regenerated on request, or when the set of extracted issues, the seed, or the sample size changes. A run can be saved under a label and compared with an earlier one on the same question set. The set is derived from the MOU's published index, so it lives under `data/` with the chunks, and only the generator goes in git.
 
 For scale, the five sample PDFs (`1936-2`, `1957-3`, `1964-1`, `1984-4`, `2018-4`) cover 1,758 `species_pages` rows, 52 `article_index` rows across 49 articles, and 4 seasonal reports. `2018-4` has no `article_index` rows at all, since the index stops at volume 87 (2015).
 

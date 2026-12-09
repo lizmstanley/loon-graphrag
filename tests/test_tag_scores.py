@@ -196,6 +196,29 @@ def test_report_scores_each_split_and_names_the_offsets():
     assert "Most missed species (in the index, not tagged): Wood Duck (1)" in lines
 
 
+def test_report_splits_held_out_years_by_journal_and_decade():
+    # 1984 is the tuning year in START; the other three are held out.
+    issues = {(8, 10): Issue(1936, 2), (29, 10): Issue(1957, 3), (36, 10): Issue(1964, 1)}
+    issues[(56, 10)] = Issue(1984, 4)
+    tagged = Predictions(
+        pages=issues,
+        species=frozenset({(8, 10, "Merlin"), (29, 10, "Mallard"), (56, 10, "Merlin")}),
+        groups=frozenset(),
+        unpaged_chunks=0,
+        index_pages=0,
+    )
+    truth = truth_of({(8, 10, "Merlin"), (29, 10, "Merlin"), (36, 10, "Merlin")})
+    lines = report(truth, tagged, START, top=5)
+    rows = {line[:16].strip(): line[16:].split() for line in lines[1 : lines.index("")]}
+    # pages, species P, R, F1, tp, fp, fn
+    assert rows["held-out Flicker"][:7] == ["2", "0.500", "0.500", "0.500", "1", "1", "1"]
+    assert rows["held-out Loon"][:7] == ["1", "0.000", "0.000", "0.000", "0", "0", "1"]
+    assert rows["held-out 1930s"][4:7] == ["1", "0", "0"]
+    assert rows["held-out 1950s"][4:7] == ["0", "1", "1"]
+    assert rows["held-out 1960s"][4:7] == ["0", "0", "1"]
+    assert "held-out 1980s" not in rows
+
+
 def test_read_tags_reads_what_tag_folder_writes(tmp_path, reference_dir):
     chunk_dir = tmp_path / "chunks"
     chunk_dir.mkdir()

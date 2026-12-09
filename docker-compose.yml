@@ -36,5 +36,22 @@ services:
       opensearch:
         condition: service_healthy
 
+  # Host ports 7475 and 7688, since another local Neo4j often holds 7474 and 7687.
+  neo4j:
+    image: neo4j:2026.10.0-community
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-loon-graphrag}
+    volumes:
+      - neo4j-data:/data
+    ports:
+      - 127.0.0.1:7475:7474
+      - 127.0.0.1:7688:7687
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
 volumes:
   opensearch-data:
+  neo4j-data:

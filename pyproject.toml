@@ -12,6 +12,7 @@ dependencies = [
 [project.scripts]
 loon-extract = "loon_graphrag.extract:main"
 loon-fetch = "loon_graphrag.fetch:main"
+loon-graph = "loon_graphrag.graph:main"
 loon-index = "loon_graphrag.index:main"
 loon-search = "loon_graphrag.search:main"
 loon-subjects = "loon_graphrag.subjects:main"
@@ -28,6 +29,9 @@ embed = [
 ]
 model = [
     "anthropic>=2.18",
+]
+graph = [
+    "neo4j>=6.4.1",
 ]
 
 [dependency-groups]

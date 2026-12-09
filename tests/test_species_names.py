@@ -34,30 +34,36 @@ def species(dictionary, name):
     ("name", "expected"),
     [
         pytest.param("Common Loon", (("Common Loon",), NameKind.CURRENT), id="current"),
-        pytest.param("Gray Jay", (("Canada Jay",), NameKind.HISTORICAL), id="curated-historical"),
+        pytest.param("Gray Jay", (("Canada Jay",), NameKind.RENAMED), id="curated-renamed"),
         pytest.param(
             "Common Moorhen",
-            (("Common Gallinule",), NameKind.HISTORICAL),
+            (("Common Gallinule",), NameKind.SPLIT),
             id="curated-beats-current-name-of-another-bird",
         ),
         pytest.param(
             "Traill's Flycatcher",
-            (("Alder Flycatcher", "Willow Flycatcher"), NameKind.HISTORICAL),
+            (("Alder Flycatcher", "Willow Flycatcher"), NameKind.SPLIT),
             id="split",
         ),
         pytest.param("Redpoll (Hoary)", (("Redpoll",), NameKind.CURRENT), id="form-to-species"),
         pytest.param(
             "Herring Gull",
-            (("American Herring Gull",), NameKind.HISTORICAL),
+            (("American Herring Gull",), NameKind.CLEMENTS),
             id="clements-name",
         ),
         pytest.param(
-            "Eurasian Moorhen", (("Common Moorhen",), NameKind.HISTORICAL), id="old-world-bird"
+            "Eurasian Moorhen", (("Common Moorhen",), NameKind.CLEMENTS), id="old-world-bird"
         ),
         pytest.param(
             "Barn Owl", (("American Barn Owl",), NameKind.HISTORICAL), id="clements-earlier"
         ),
         pytest.param("Ou", None, id="too-short"),
+        pytest.param("Hoary Redpoll", (("Redpoll",), NameKind.LUMPED), id="curated-lumped"),
+        pytest.param(
+            "Eastern Wood Pewee",
+            (("Eastern Wood-Pewee",), NameKind.CURRENT),
+            id="respelling-stays-current",
+        ),
     ],
 )
 def test_names_resolve_to_current_species(reference_dir, name, expected):

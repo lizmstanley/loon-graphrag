@@ -1,0 +1,97 @@
+# Bird names the journal or its index printed that are not current AOS names.
+# Tab-separated. kind: renamed, split, lumped, or misspelling. current: the current
+# name or names, separated by "; ", each an `aou` bird_name or clements_name.
+# minnesota: for a split, the one species a Minnesota record means; blank when either
+# could be meant. Leave out a bare "Flicker": it is also the journal's name.
+name	kind	current	minnesota	note
+Oldsquaw	renamed	Long-tailed Duck		AOU 2000
+Blue Goose	lumped	Snow Goose		AOU 1973
+Whistling Swan	lumped	Tundra Swan		AOU 1983
+Baldpate	renamed	American Wigeon		Older AOU name
+American Widgeon	renamed	American Wigeon		Older spelling
+European Widgeon	renamed	Eurasian Wigeon		Older spelling
+European Wigeon	renamed	Eurasian Wigeon		AOU 1983; species_pages uses it from 1942 to 1971
+Black Duck	renamed	American Black Duck		AOU 1983
+Shoveler	renamed	Northern Shoveler		Older AOU name
+Pintail	renamed	Northern Pintail		Older AOU name
+American Golden-eye	renamed	Common Goldeneye		Older AOU name and spelling
+American Goldeneye	renamed	Common Goldeneye		Older AOU name
+American Merganser	renamed	Common Merganser		Older AOU name
+American Scoter	renamed	Black Scoter		Older AOU name
+Common Scoter	split	Black Scoter; Common Scoter	Black Scoter	AOU 2010; Common Scoter is now the Old World bird
+Hungarian Partridge	renamed	Gray Partridge		Older name
+Prairie Chicken	renamed	Greater Prairie-Chicken		Older AOU name
+Greater Prairie Chicken	misspelling	Greater Prairie-Chicken		Without the hyphen
+Arctic Loon	split	Arctic Loon; Pacific Loon	Pacific Loon	AOU 1985
+Holboell's Grebe	renamed	Red-necked Grebe		Older AOU name
+Rock Dove	renamed	Rock Pigeon		AOU 2003
+American Egret	renamed	Great Egret		Older AOU name
+Common Egret	renamed	Great Egret		Older AOU name
+Cattle Egret	split	Western Cattle-Egret; Eastern Cattle-Egret	Western Cattle-Egret	AOS 2023
+Louisiana Heron	renamed	Tricolored Heron		AOU 1983
+Florida Gallinule	renamed	Common Gallinule		Older AOU name
+Common Moorhen	split	Common Gallinule; Eurasian Moorhen	Common Gallinule	AOU 2011; `aou` keeps Common Moorhen for the Old World bird
+Upland Plover	renamed	Upland Sandpiper		AOU 1973
+Lesser Golden Plover	split	American Golden-Plover; Pacific Golden-Plover	American Golden-Plover	AOU 1993
+Lesser Golden-Plover	split	American Golden-Plover; Pacific Golden-Plover	American Golden-Plover	AOU 1993
+Hudsonian Curlew	lumped	Whimbrel		Older AOU name
+Red-backed Sandpiper	renamed	Dunlin		Older AOU name
+Common Snipe	split	Common Snipe; Wilson's Snipe	Wilson's Snipe	AOU 2002
+Northern Phalarope	renamed	Red-necked Phalarope		AOU 1983
+Mew Gull	split	Short-billed Gull; Common Gull		AOS 2021; an old Minnesota record could be either
+Thayer's Gull	lumped	Iceland Gull		AOS 2017
+Marsh Hawk	renamed	Northern Harrier		AOU 1983
+American Rough-legged Hawk	renamed	Rough-legged Hawk		Older AOU name
+Goshawk	split	American Goshawk; Eurasian Goshawk	American Goshawk	AOS 2023
+Northern Goshawk	split	American Goshawk; Eurasian Goshawk	American Goshawk	AOS 2023
+Sparrow Hawk	renamed	American Kestrel		AOU 1973
+Pigeon Hawk	renamed	Merlin		AOU 1973
+Duck Hawk	renamed	Peregrine Falcon		AOU 1973
+Screech Owl	split	Eastern Screech-Owl; Western Screech-Owl	Eastern Screech-Owl	AOU 1983
+Saw-whet Owl	renamed	Northern Saw-whet Owl		AOU 1983
+Yellow-shafted Flicker	lumped	Northern Flicker		AOU 1973
+Red-shafted Flicker	lumped	Northern Flicker		AOU 1973
+Arctic Three-toed Woodpecker	renamed	Black-backed Woodpecker		Older AOU name
+Black-backed Three-toed Woodpecker	renamed	Black-backed Woodpecker		Older AOU name
+Wood Pewee	renamed	Eastern Wood-Pewee		Older AOU name
+Eastern Wood Pewee	misspelling	Eastern Wood-Pewee		Without the hyphen
+Crested Flycatcher	renamed	Great Crested Flycatcher		Older AOU name
+Traill's Flycatcher	split	Alder Flycatcher; Willow Flycatcher		AOU 1973; both nest in Minnesota
+Solitary Vireo	split	Blue-headed Vireo; Cassin's Vireo; Plumbeous Vireo	Blue-headed Vireo	AOU 1997
+Gray Jay	renamed	Canada Jay		AOS 2018
+American Magpie	renamed	Black-billed Magpie		Older AOU name
+Common Crow	renamed	American Crow		AOU 1983
+Prairie Horned Lark	lumped	Horned Lark		Subspecies name
+Rough-winged Swallow	renamed	Northern Rough-winged Swallow		AOU 1983
+Hudsonian Chickadee	renamed	Boreal Chickadee		Older AOU name
+Short-billed Marsh Wren	renamed	Sedge Wren		AOU 1983
+Long-billed Marsh Wren	renamed	Marsh Wren		AOU 1983
+Catbird	renamed	Gray Catbird		AOU 1983
+Robin	renamed	American Robin		AOU 1983
+Olive-backed Thrush	renamed	Swainson's Thrush		Older AOU name
+Water Pipit	renamed	American Pipit		AOU 1989; the Old World Water Pipit is not in `aou`
+Starling	renamed	European Starling		AOU 1983
+Black and White Creeper	renamed	Black-and-white Warbler		Older name
+Parula Warbler	renamed	Northern Parula		AOU 1983
+Myrtle Warbler	lumped	Yellow-rumped Warbler		AOU 1973
+Audubon's Warbler	lumped	Yellow-rumped Warbler		AOU 1973
+Oven-bird	misspelling	Ovenbird		Older spelling
+Northern Water-thrush	misspelling	Northern Waterthrush		Older spelling
+Louisiana Water-thrush	misspelling	Louisiana Waterthrush		Older spelling
+Rufous-sided Towhee	split	Eastern Towhee; Spotted Towhee		AOU 1995; both occur in Minnesota
+Slate-colored Junco	lumped	Dark-eyed Junco		AOU 1973
+Oregon Junco	lumped	Dark-eyed Junco		AOU 1973
+Sharp-tailed Sparrow	split	Nelson's Sparrow; Saltmarsh Sparrow	Nelson's Sparrow	AOU 1995
+Nelson's Sharp-tailed Sparrow	renamed	Nelson's Sparrow		AOU 2009
+Le Conte's Sparrow	misspelling	LeConte's Sparrow		Older spelling
+English Sparrow	renamed	House Sparrow		Older name
+Cardinal	renamed	Northern Cardinal		AOU 1983
+Red-wing	renamed	Red-winged Blackbird		Older name
+Bronzed Grackle	lumped	Common Grackle		Older AOU name
+Northern Oriole	split	Baltimore Oriole; Bullock's Oriole		AOU 1995; both occur in Minnesota
+Common Redpoll	lumped	Redpoll		AOS 2024
+Hoary Redpoll	lumped	Redpoll		AOS 2024
+Caribbean Coot	lumped	American Coot		AOS 2016; article_index uses it
+Common Black-headed Gull	renamed	Black-headed Gull		Older name; article_index uses it
+Chestnut-collard Longspur	misspelling	Chestnut-collared Longspur		article_index typo
+Plegadis, sp.	misspelling	Plegadis ibis		article_index form of the genus entry

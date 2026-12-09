@@ -2,7 +2,7 @@
 
 The MOU's published species index, built by hand over decades, and the reference lists that go with it are a set of small files: a species index of journal articles, a species-by-page index for every year, seasonal report page ranges, issue start pages, the AOS and Clements checklists, and the county list. That's enough to seed the Neo4j graph and to grade search, before any LLM reads a page of the journal.
 
-This doc covers how each reference file becomes nodes and relationships, how bird names resolve to one taxon, and how we'll measure search against the indexes. Nothing here is built yet. The loader and the evaluation harness come later.
+This doc covers how each reference file becomes nodes and relationships, how bird names resolve to one taxon, and how we'll measure search against the indexes. `loon-graph` builds the seed as described here; the counts below are what it loaded on 2026-12-08. Chunk nodes and the evaluation harness come later.
 
 TL;DR: the indexes already use current names almost everywhere, so name resolution is mostly a problem for the journal text, which uses older names than the indexes do.
 
@@ -44,13 +44,13 @@ A few things the data shows that aren't obvious:
 | Label | Key | Source | Other properties | Count |
 | --- | --- | --- | --- | ---: |
 | `Taxon` | `name` (current AOS English name) | `aou` | `sci_name`, `category` (species, spuh, slash, hybrid, form), `sort_order` (checklist order) | 2,304 |
-| `TaxonName` | `name` (as written) | `aou`, `aou.clements_name`, the index files, a curated synonym file | `normalized`, `kind` (current, clements, historical, misspelling, group) | about 2,400 |
+| `TaxonName` | `name` (as written) | `aou`, `aou.clements_name`, the index files, a curated synonym file | `normalized`, `kind` (current, clements, historical, renamed, split, lumped, misspelling, group, unresolved) | 2,487 |
 | `Family` | `sci_name` (`aou.scifamily`) | `aou`, `families` joined on `family` | `name`, `order`, `journal_labels` | 131 |
 | `County` | `name` | `counties` | `number` | 87 |
 | `Region` | `region_id` (`region:Northeast`, `half:North`, `subregion:NC`) | `counties` | `scheme`, `name` | 15 |
-| `Issue` | `issue_id` (`1957-3`) | `issue_pages` | `year`, `volume`, `number`, `journal`, `first_page`, `last_page` | 376 |
-| `Page` | `page_id` (`1957-p91`) | `issue_pages`, `species_pages`, chunks | `year`, `volume`, `page` | one per printed page |
-| `Article` | `article_id` (`1957-p91-<headline slug>`) | `article_index` | `headline`, `index_type`, `first_page`, `last_page` | 3,691 |
+| `Issue` | `issue_id` (`1957-3`) | `issue_pages` | `year`, `volume`, `number`, `journal`, `first_page`, `last_page` | 375 |
+| `Page` | `page_id` (`1957-p91`) | `issue_pages` | `year`, `volume`, `page` | 17,020 |
+| `Article` | `article_id` (`1957-p91-<headline slug>`) | `article_index` | `headline`, `first_page`, `last_page` | 3,672 |
 | `SeasonalReport` | `report_id` (`2017-Winter`) | `seasonal_report_pages` | `year`, `season`, `first_page`, `last_page` | 320 |
 | `Author` | `name` (normalized) | seasonal report bylines, once extracted | | |
 | `Chunk` | `chunk_id` (from extraction) | extracted chunks | `pdf_page`, `page_method`, `kind`, `heading` | one per chunk |
@@ -59,7 +59,7 @@ Why these nodes:
 
 - `Taxon` stands in for a Species node. `aou` has 2,212 species plus 92 rows that aren't species: 55 with species `sp.` (genus-level birds like "Empidonax flycatcher" and named forms like "Redpoll (Hoary)"), 36 hybrids, and one slash ("Tropical/Couch's Kingbird"). The journal index points at eight of these, so they need nodes, and `category` says which kind each is.
 - `Taxon` keys on the English name. The AOS name is unique across all 2,304 rows and it's what every reference file joins on. The scientific name is unique for the 2,212 species but repeats across forms (four Red-tailed Hawk forms all read `Buteo sp.`). Both change when the checklist does, and since the graph is rebuilt from the seed, a stable key across checklist editions buys nothing.
-- The Clements world list gets no nodes of its own. 8,828 of its 11,017 names appear nowhere in `aou`, so they'd be birds that can't appear in Minnesota. A Clements name that `aou.clements_name` points at and that differs from the AOS name becomes a `TaxonName`. There are 50 of those ("Common Moorhen" to "Eurasian Moorhen"). Three of them ("American Herring Gull", "Cory's Shearwater", "Redpoll (Common)") are also AOS names for another row, so they resolve to their own taxon by exact match, and 47 get `kind` clements.
+- The Clements world list gets no nodes of its own. 8,828 of its 11,017 names appear nowhere in `aou`, so they'd be birds that can't appear in Minnesota. A Clements name that `aou.clements_name` points at and that differs from the AOS name becomes a `TaxonName`. There are 50 of those ("Common Moorhen" to "Eurasian Moorhen"). Three of them ("American Herring Gull", "Cory's Shearwater", "Redpoll (Common)") are also AOS names for another row, so they resolve to their own taxon by exact match. Four more ("Antillean Palm Swift", "Blue Rock-Thrush", "Common Wood-Pigeon", "Rufous-tailed Rock-Thrush") differ from an AOS name only in a hyphen, so they resolve by normalized match with `kind` current. The other 43 get `kind` clements.
 - Order is a property of `Family`, since 31 orders don't need a hop of their own.
 - `Region` covers three schemes. `counties` assigns each county a region (4), a half (2), and a subregion (9). One label with a `scheme` property keeps them together.
 - `SeasonalReport` is added, since seasonal reports are the journal's biggest recurring section. Its keys are the (year, season) pairs in `seasonal_report_pages`.
@@ -74,19 +74,19 @@ County has no relationships to journal content yet, since no reference file ties
 
 | Relationship | Source | Count |
 | --- | --- | ---: |
-| `(TaxonName)-[:REFERS_TO]->(Taxon)` | `aou`, synonym file | one per resolved name |
-| `(TaxonName)-[:RENAMED_TO]->(TaxonName)` | synonym file | |
-| `(TaxonName)-[:SPLIT_INTO]->(TaxonName)` | synonym file | |
-| `(TaxonName)-[:LUMPED_INTO]->(TaxonName)` | synonym file, `aou` forms | |
+| `(TaxonName)-[:REFERS_TO]->(Taxon)` | `aou`, synonym file | 2,439, one per resolved name |
+| `(TaxonName)-[:RENAMED_TO]->(TaxonName)` | synonym file | 52 |
+| `(TaxonName)-[:SPLIT_INTO]->(TaxonName)` | synonym file | 30 |
+| `(TaxonName)-[:LUMPED_INTO]->(TaxonName)` | synonym file, `aou` forms | 51 |
 | `(Taxon)-[:IN_FAMILY]->(Family)` | `aou.scifamily` | 2,304 |
 | `(County)-[:IN_REGION]->(Region)` | `counties` | 261 |
-| `(Page)-[:IN_ISSUE]->(Issue)` | `issue_pages` | one per page |
-| `(Article)-[:PUBLISHED_IN]->(Issue)` | `article_index` vol and page1, `issue_pages` | 3,691 |
-| `(Article)-[:ON_PAGE]->(Page)` | `article_index` page1 to page2 | |
-| `(Article)-[:MENTIONS {index_type}]->(TaxonName)` | `article_index` | 5,991 |
-| `(Page)-[:MENTIONS]->(TaxonName)` | `species_pages`, expanded to each page in first to last | about 174,000 |
+| `(Page)-[:IN_ISSUE]->(Issue)` | `issue_pages` | 17,020 |
+| `(Article)-[:PUBLISHED_IN]->(Issue)` | `article_index` vol and page1, `issue_pages` | 3,672 |
+| `(Article)-[:ON_PAGE]->(Page)` | `article_index` page1 to page2 | 6,647 |
+| `(Article)-[:MENTIONS {index_type}]->(TaxonName)` | `article_index` | 5,867 |
+| `(Page)-[:MENTIONS]->(TaxonName)` | `species_pages`, expanded to each page in first to last | 173,879 |
 | `(SeasonalReport)-[:PUBLISHED_IN]->(Issue)` | `seasonal_report_pages` issue and first | 318 |
-| `(SeasonalReport)-[:ON_PAGE]->(Page)` | `seasonal_report_pages` first to last | |
+| `(SeasonalReport)-[:ON_PAGE]->(Page)` | `seasonal_report_pages` first to last | 5,717 |
 | `(TaxonName)-[:REPORTED_IN]->(SeasonalReport)` | seasonal report text, once extracted | |
 | `(Author)-[:AUTHORED]->(SeasonalReport)` | seasonal report bylines, once extracted | |
 | `(Chunk)-[:ON_PAGE]->(Page)` | chunk printed page | |
@@ -94,7 +94,13 @@ County has no relationships to journal content yet, since no reference file ties
 
 `MENTIONS` and `REPORTED_IN` point at the `TaxonName` as the source wrote it, and the name points at the taxon. That keeps a mention of "Duck" or "European Wigeon" in the graph even when the name doesn't resolve, and it keeps the name the journal used, which search needs. A query for every page about a taxon walks one extra hop: `(:Taxon)<-[:REFERS_TO]-(:TaxonName)<-[:MENTIONS]-(:Page)`.
 
-Each `Issue` covers its start page through the page before the next published issue's start; the last published issue ends at `issue_pages.last`. `Article` rows come from the distinct (vol, page1, headline) triples in `article_index`, and the `index_type` goes on `MENTIONS` because the same article can be indexed differently for different species. The 2,240 `species_pages` rows with year 0 and 205 exact duplicate rows aren't loaded (see open questions).
+Each `Issue` covers its start page through the page before the next published issue's start; the last published issue ends at `issue_pages.last`. An issue's number is its season column's position, so a year without a summer issue has issues 1, 3, and 4. 1947 gives page 66 for both its fall and winter issues, so issue 1947-3 has no pages and no node, which is why there are 375 issues and not 376. `Page` nodes are every page from a year's first issue's first page to its last page; a reference to a page outside that range isn't loaded.
+
+`Article` rows come from the distinct (vol, page1, headline) triples in `article_index`, with headlines compared by a slug that drops case, punctuation, and apostrophes. That merges 18 pairs that differ only in apostrophe style or case, such as the Records Committee proceedings' straight and curly apostrophes, so 3,691 triples make 3,672 articles, after one more is dropped: volume 65's "Baird's Sparrows at Felton Prairie" starts on page 1571, past the volume's last page. The `index_type` goes on `MENTIONS` because the same article can be indexed differently for different species. 120 `article_index` rows repeat a (vol, page1, headline, species) row, the merged headlines join 3 more pairs, and the dropped row takes one, so the 5,991 rows make 5,867 `MENTIONS`.
+
+`species_pages` rows with year 0 (2,240), then exact duplicates of an earlier row (198), then blank names (8) aren't loaded. Counted in that order, the year-0 rows take 7 of the 205 duplicates and 2 of the 10 blank names.
+
+Three `article_index` rows have page2 before page1. Each covers its first page only. Swapping the two would invent pages: volume 61's "Nine Owls" would run from page 101 to 189.
 
 Every node label gets a uniqueness constraint on its key, created with `IF NOT EXISTS`, and `TaxonName.normalized` gets an index for name lookup. The loader merges each node on its key alone, then sets the other properties.
 
@@ -129,19 +135,21 @@ So the indexes use current names. "American Barn Owl" is the current AOS name, i
 
 Every name the loader sees, from any reference file or later from extraction, goes through the same steps, in order:
 
-1. **Curated synonym file.** A small checked-in file, one row per old name: the name, the relationship (`renamed`, `split`, `lumped`, `misspelling`), the current name or names it goes to, the name Minnesota usage resolves to, and a note with the source. Seeded from the unmatched lists above and the AOS supplements. Some example rows:
-   - "Gray Jay" renamed to "Canada Jay"; "Whistling Swan" renamed to "Tundra Swan"; "European Wigeon" renamed to "Eurasian Wigeon".
-   - "Thayer's Gull" lumped into "Iceland Gull"; "Caribbean Coot" lumped into "American Coot"; "Common Redpoll" and "Hoary Redpoll" lumped into "Redpoll".
+1. **Curated synonym file.** `src/loon_graphrag/historical_names.tsv`, one row per old name: the name, the relationship (`renamed`, `split`, `lumped`, `misspelling`), the current name or names it goes to, the name Minnesota usage resolves to, and a note with the source. Seeded from the search synonyms the project already had, the unmatched lists above, and the AOS supplements. Some example rows:
+   - "Gray Jay" renamed to "Canada Jay"; "European Wigeon" renamed to "Eurasian Wigeon".
+   - "Thayer's Gull" lumped into "Iceland Gull"; "Whistling Swan" lumped into "Tundra Swan"; "Caribbean Coot" lumped into "American Coot"; "Common Redpoll" and "Hoary Redpoll" lumped into "Redpoll".
    - "Common Moorhen" split into "Common Gallinule" and "Eurasian Moorhen", resolving to "Common Gallinule" in Minnesota; "Northern Goshawk" split, resolving to "American Goshawk".
-   - "Chestnut-collard Longspur" as a misspelling.
+   - "Chestnut-collard Longspur" and the index's "Plegadis, sp." as misspellings.
 
    The file goes first because one old name is still a current AOS name for a different bird. `aou` has "Common Moorhen" as the Old World species, so an exact match would send a 1990s Minnesota moorhen to the wrong bird. For the same reason, an old name with its own row in the synonym file takes its links and `kind` from that row only, and the `aou` row with that name adds no `REFERS_TO`. Names the file points to keep their `aou` links. The Old World bird is still reached by its Clements name, "Eurasian Moorhen".
-2. **Exact AOS name.** The name is an `aou.bird_name`. It gets `REFERS_TO` that taxon.
-3. **Normalized match.** Fold case, straighten curly quotes, drop hyphens and spaces, and turn a trailing `s'` into `s's`. "Plegadis Ibis", "Scott’s Oriole", "Gray-crowned Rosy Finch", "Common Blackhawk", and "Lewis' Woodpecker" resolve here. The normalized form is stored on every `TaxonName` so lookups at query time use the same rule.
-4. **Clements name.** The name equals an `aou.clements_name` that differs from its `bird_name`.
-5. **Unresolved.** Anything left becomes a `TaxonName` with no `REFERS_TO`. Its mentions stay in the graph. The loader reports every unresolved name with its row count, so the synonym file grows from what the data shows rather than from guesses.
+2. **Exact AOS name.** The name is an `aou.bird_name`. It gets `REFERS_TO` that taxon, so a form such as "Redpoll (Hoary)" refers to its own taxon, and also gets `LUMPED_INTO` its species' name.
+3. **Normalized match.** Fold case, turn `s's` into `s`, and keep letters only, which drops hyphens, spaces, and straight or curly apostrophes. This is `species_names.normalize`, the rule tagging uses. "Scott’s Oriole", "Gray-crowned Rosy Finch", "Common Blackhawk", and "Lewis' Woodpecker" resolve here. The normalized form is stored on every `TaxonName` so lookups at query time use the same rule.
+4. **Clements name.** The name equals an `aou.clements_name` that differs from its `bird_name`, then an earlier `alpha` name in `clements`, as tagging reads them.
+5. **Unresolved.** Anything left becomes a `TaxonName` with no `REFERS_TO`. Its mentions stay in the graph. The loader reports every unresolved name with its row count, so the synonym file grows from what the data shows rather than from guesses. Three are left: "Carbonated Warbler" (1 row), "Hummingbird sp." (2), and "Spoonbill Sandpiper" (1).
 
-A split gets `SPLIT_INTO` to each new name. It gets `REFERS_TO` only when one of the new species is the one that occurs here. "Mew Gull" is the hard case: it split into Short-billed Gull and Common Gull, and either could be meant in an old Minnesota record, so it stays split with no `REFERS_TO`.
+Steps 2 to 4 compare normalized names in one lookup, in that order, so an exact AOS name wins over a normalized or Clements match of another name. Step 1 compares normalized names too, so the curated "Red-wing" also claims the AOS "Redwing", the Eurasian thrush. In the journal, "Redwing" means Red-winged Blackbird, and no index row names the thrush, so tagging and the graph both resolve it there. A curated name's `kind` comes from its row even when the row only respells its current name, as "Eastern Wood Pewee" does; tagging counts those as current names.
+
+A split gets `SPLIT_INTO` to each new name other than itself. It gets `REFERS_TO` only when one of the new species is the one that occurs here. "Mew Gull" is the hard case: it split into Short-billed Gull and Common Gull, and either could be meant in an old Minnesota record, so it stays split with no `REFERS_TO`. Tagging tags such a name as each of its species, as it does "Traill's Flycatcher", and its search synonyms reach each species.
 
 The group names in `species_pages` ("Duck", "Warbler") stay unresolved with `kind` group. Some map to one family ("Loon", "Grebe"), and some don't ("Sparrow", "Warbler").
 
@@ -189,11 +197,10 @@ The graph seed loads `article_index` and `species_pages` as `MENTIONS` edges, an
 
 - What year do the 2,240 `species_pages` rows with year 0 belong to? They cover 366 species on pages 3 to 164. They aren't loaded until we know.
 - What does `issue_pages.issue` mean? 30 years fill it with page ranges, such as `1:2,13:16,30:32` for 1938, whose issues start on pages 1 and 14. My guess is unnumbered or cover pages, but nothing in the data confirms it, and nothing here uses it.
-- How are the PDFs named for years with `noissue` cells and for combined issues? `article_index.issue` is blank except on 21 rows from volumes 9 and 10, which hold `2`, `3,4`, or `3-4`. The answer decides whether `issue_id` follows the issue's position (season) or the order of published issues.
+- Which is right for 1947, whose fall and winter issues both start on page 66 in `issue_pages`? The graph has no 1947-3 until the row is fixed.
 - Four `seasonal_report_pages` rows from 1957 to 1960 have a blank season, and two of them start on page 0. Are they combined reports?
 - Four `families.family` values ("Parrots", "Pheasants and Partridges", "Snow Buntings and Longspurs", "Turkeys") match no `aou.family`. Are they older family names, and which families do they map to?
 - Should group names like "Loon" and "Grebe" link to a family when one family covers the name?
 - Is there an older edition of the checklist that holds the historical names? If so, the synonym file could start from it instead of from the AOS supplements by hand.
 - What do the `article_index` type codes mean? I've read `N`, `A`, `NP`, and `AP` as note, article, and each with a photo, from the headlines. That needs a check against the printed index.
-- How should one article indexed under two headline spellings be caught? 968 (volume, page) pairs carry more than one headline. The ones I looked at are separate short notes sharing a page, but spelling variants do split articles: the Records Committee proceedings use a straight and a curly apostrophe in "Ornithologists' Union", which turns 75 pages into 76 articles.
-- Three `article_index` rows have page2 before page1, and one of them (volume 65, page 1571 to 58) also runs past its volume's last page. These need a rule in the loader.
+- Do other headline variants split one article? 968 (volume, page) pairs carry more than one headline. The article key already merges headlines that differ only in case, punctuation, or apostrophe style, such as the Records Committee proceedings' straight and curly apostrophes. The others I looked at are separate short notes sharing a page.

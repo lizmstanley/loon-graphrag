@@ -116,6 +116,111 @@ def alias(client):
     client.search_pipeline.delete(id=search_pipeline_name(name), ignore=404)
 
 
+def graph_aou_row(rec_id: int, row: dict) -> dict:
+    loon = row["bird_name"] == "Common Loon"
+    return {
+        **row,
+        "rec_id": rec_id,
+        "family": "Loons" if loon else "Other Birds",
+        "scifamily": "Gaviidae" if loon else "Avidae",
+        "genus": "Gavia" if loon else "Avis",
+        "scispecies": "sp." if "(" in row["bird_name"] else "immer",
+        "order": "Gaviiformes" if loon else "Aviformes",
+    }
+
+
+def article_row(species: str, headline: str, page1: int, page2: str = "", kind="N") -> dict:
+    return {
+        "species": species,
+        "type": kind,
+        "headline": headline,
+        "vol": 90,
+        "issue": "",
+        "page1": page1,
+        "page2": page2,
+    }
+
+
+def county_row(county: str, region: str, half: str, subregion: str, number: str) -> dict:
+    return {
+        "county": county,
+        "region": region,
+        "half": half,
+        "subregion": subregion,
+        "number": number,
+    }
+
+
+def issue_row(year: int, *starts: str, last: str) -> dict:
+    seasons = ("spring", "summer", "fall", "winter")
+    return {"year": str(year), "last": last, **dict(zip(seasons, starts, strict=True))}
+
+
+@pytest.fixture
+def graph_reference_dir(tmp_path):
+    """Reference files for 2018, whose fall issue was not published, and 1990, whose
+    fall and winter issues start on the same page."""
+    folder = tmp_path / "graph-reference"
+    folder.mkdir()
+    write_jsonl(folder / "aou.jsonl", [graph_aou_row(i, row) for i, row in enumerate(AOU_ROWS)])
+    write_jsonl(folder / CLEMENTS, [{"bird_name": "Mallard", "alpha": "Mallard"}])
+    write_jsonl(
+        folder / "families.jsonl",
+        [
+            {"loon_family": "Loons", "family": "Loons", "family_tag": "loons"},
+            {"loon_family": "Divers", "family": "Loons", "family_tag": "divers"},
+        ],
+    )
+    write_jsonl(
+        folder / "counties.jsonl",
+        [
+            county_row("Aitkin", "Northeast", "North", "NC", "20"),
+            county_row("Anoka", "Southeast", "South", "CE", "46"),
+        ],
+    )
+    write_jsonl(
+        folder / "issue_pages.jsonl",
+        [
+            issue_row(2018, "1", "40", "noissue", "80", last="120"),
+            issue_row(1990, "1", "10", "20", "20", last="30"),
+        ],
+    )
+    proceedings = "Proceedings of the Minnesota Ornithologists{} Union"
+    write_jsonl(
+        folder / "article_index.jsonl",
+        [
+            article_row("Gray Jay", "Gray Jays at Sax-Zim", 45, "46"),
+            article_row("Canada Jay", "Gray Jays at Sax-Zim", 45, "46", kind="NP"),
+            article_row("Common Loon", proceedings.format("'"), 81),
+            article_row("Common Loon", proceedings.format("’"), 81),
+            article_row("Common Loon", "Backwards", 50, "51"),
+            article_row("Mallard", "Backwards", 50, "41"),
+            article_row("Mallard", "Too Far", 500),
+            article_row("Carbonated Warbler", "Mystery", 60),
+        ],
+    )
+    write_jsonl(
+        folder / "species_pages.jsonl",
+        [
+            {"species": "Gray Jay", "year": 2018, "first": 2, "last": 3},
+            {"species": "Canada Jay", "year": 2018, "first": 41, "last": 41},
+            {"species": "Duck", "year": 2018, "first": 5, "last": 5},
+            {"species": "Duck", "year": 2018, "first": 5, "last": 5},
+            {"species": "Traill's Flycatcher", "year": 2018, "first": 6, "last": 6},
+            {"species": "Mallard", "year": 0, "first": 3, "last": 164},
+            {"species": " ", "year": 2018, "first": 7, "last": 7},
+        ],
+    )
+    write_jsonl(
+        folder / SEASONAL_REPORT_PAGES,
+        [
+            {"year": 2017, "season": "Winter", "issue": 2018, "first": 85, "last": 90},
+            {"year": 1989, "season": "", "issue": 1990, "first": 0, "last": 3},
+        ],
+    )
+    return folder
+
+
 @pytest.fixture
 def reference_dir(tmp_path):
     folder = tmp_path / "reference"

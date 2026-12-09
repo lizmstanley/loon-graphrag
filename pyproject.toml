@@ -10,6 +10,8 @@ dependencies = [
 ]
 
 [project.scripts]
+loon-ask = "loon_graphrag.ask:main"
+loon-ask-score = "loon_graphrag.ask_scores:main"
 loon-extract = "loon_graphrag.extract:main"
 loon-fetch = "loon_graphrag.fetch:main"
 loon-graph = "loon_graphrag.graph:main"

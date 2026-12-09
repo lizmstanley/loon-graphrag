@@ -263,6 +263,13 @@ def passage(client: OpenSearch, chunk_id: str, *, alias: str = DEFAULT_ALIAS) ->
     return found[0] if found else None
 
 
+def passages_by_id(
+    client: OpenSearch, chunk_ids: Sequence[str], *, alias: str = DEFAULT_ALIAS
+) -> list[Passage]:
+    """@returns the chunks with these IDs that the index holds, up to MAX_SIZE, in no order."""
+    return _passages(client, alias, {"ids": {"values": list(chunk_ids)}})
+
+
 def _passages(client: OpenSearch, alias: str, query: dict[str, Any]) -> list[Passage]:
     body = {"size": MAX_SIZE, "_source": [*RESULT_FIELDS, "text"], "query": query}
     return [passage_from_hit(hit) for hit in client.search(index=alias, body=body)["hits"]["hits"]]

@@ -30,9 +30,7 @@ from loon_graphrag.index import DEFAULT_ALIAS, DEFAULT_URL, indexed_model
 from loon_graphrag.issue import journal_name, volume_number
 from loon_graphrag.jsonl import Row
 from loon_graphrag.model_client import (
-    DEFAULT_MODEL,
     NO_USAGE,
-    AnthropicModelClient,
     ModelRequest,
     Turn,
     Usage,
@@ -44,6 +42,7 @@ from loon_graphrag.model_replies import (
     NoValidReplyError,
     Reply,
 )
+from loon_graphrag.model_settings import add_model_arguments, build_client, settings_from_args
 from loon_graphrag.search import (
     DEFAULT_SIZE,
     MAX_SIZE,
@@ -494,7 +493,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--per-kind", type=int, default=DEFAULT_PER_KIND, help="questions per kind")
     parser.add_argument("--regenerate", action="store_true", help="build the question set again")
     parser.add_argument("--size", type=int, default=DEFAULT_SIZE, help="passages per question")
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    add_model_arguments(parser)
     parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE_DIR)
     parser.add_argument("--url", default=DEFAULT_URL, help="OpenSearch URL")
     parser.add_argument("--index", default=DEFAULT_ALIAS, help="index alias")
@@ -503,6 +502,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         parser.error("--per-kind must be at least 1")
     if not 1 <= args.size <= MAX_SIZE:
         parser.error(str(SearchSizeError(args.size)))
+    settings = settings_from_args(parser, args)
     quiet_logging()
     tune_years = load_settings(args.settings).tune_years
     questions, is_built = load_or_build(
@@ -518,7 +518,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     logger.info("Question set (%s): %d questions.", origin, len(questions.questions))
     client = OpenSearch(hosts=[args.url], timeout=60)
     embedder = SentenceTransformerEmbedder(indexed_model(client, args.index))
-    model = CheckedModel(AnthropicModelClient(args.model), args.cache)
+    model = CheckedModel(build_client(settings), args.cache)
 
     def retrieve(question: str) -> list[Passage]:
         return search_passages(
@@ -530,8 +530,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         logger.info("%s", line)
     spent = sum((o.spent for o in outcomes), NO_USAGE)
     fresh = sum((o.fresh for o in outcomes), NO_USAGE)
-    logger.info("This run: %s", usage_line(args.model, spent, is_cached=False))
-    logger.info("Uncached: %s", usage_line(args.model, fresh, is_cached=False))
+    logger.info("This run: %s", usage_line(settings.model, spent, is_cached=False))
+    logger.info("Uncached: %s", usage_line(settings.model, fresh, is_cached=False))
     results = args.eval_dir / RESULTS_FILE
     write_results(results, outcomes)
     logger.info("Wrote each answer and its judged claims to %s.", results)

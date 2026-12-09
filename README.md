@@ -273,19 +273,46 @@ Each metric is printed for all questions, held-out and tuning years (`tune_years
 
 A label is letters, digits, `.`, `_`, and `-`, and a saved run is never overwritten. `--compare` refuses a run made on another question set or with other tuning years, since its numbers aren't comparable. The search runs against the index at `--url` and `--index`, so score after `loon-index` has indexed the chunk folder.
 
+## Choose the model
+
+`loon-ask`, `loon-ask-score`, and `loon-subjects` call a language model. It can be Claude through Anthropic's API, any service that takes OpenAI chat completions requests, such as OpenAI or Gemini, or a model running on your own computer through Ollama or LM Studio. Choose once:
+
+```sh
+uv run loon-model-setup
+```
+
+It asks for the provider, the model, and the key, which it hides as you type, then sends one small test request. Only when that succeeds does it save the choice in `.env` in the current folder, readable only by you. Git ignores `.env`. The key is never logged or printed. Other lines in `.env`, such as `NEO4J_PASSWORD`, stay as they were. Every model command run from that folder uses the saved choice until you run setup again.
+
+| Provider | Model | Address | Key |
+|---|---|---|---|
+| Claude | `claude-haiku-5-5` by default | Anthropic's | `ANTHROPIC_API_KEY`, or blank to use `ant auth login`'s profile |
+| OpenAI | a name from its model list | `https://api.openai.com/v1` | required |
+| Gemini | a name from its model list | `https://generativelanguage.googleapis.com/v1beta/openai` | required |
+| Ollama | the name `ollama list` shows, after [installing Ollama](https://ollama.com/download) and `ollama pull <model>` | `http://localhost:11434/v1` | none |
+| LM Studio | the name its server lists, after [installing LM Studio](https://lmstudio.ai), downloading a model, and starting its server | `http://localhost:1234/v1` | none |
+| Another OpenAI-compatible service | its name | its address, ending before `/chat/completions` | optional |
+
+Claude needs the Anthropic SDK: add `--extra model` to `uv sync`. The others need nothing extra.
+
+Setup fills in each known address; press Enter to keep it. A local model needs no key and sends nothing off your computer. Each reply must follow a JSON schema, sent as `response_format`. Models under about 7B parameters often fail that, and a reply that breaks the schema goes back with the reason, up to 3 attempts, so a small local model can end with articles that got no valid answer. Start with a model of 7B parameters or more.
+
+Flags override the saved choice for one run: `--provider anthropic` or `--provider openai-compatible`, `--model`, and `--base-url`. A provider set by flag or in your environment that differs from the saved one drops the saved model and address. Exported `LOON_MODEL`, `LOON_MODEL_BASE_URL`, and `LOON_MODEL_API_KEY` with no `LOON_MODEL_PROVIDER` belong to whichever provider is chosen, so `--provider openai-compatible` with those three exported works with nothing saved. A key goes only to the address set beside it, in `.env` or in your environment. A key exported with no address goes to the saved address. An OpenAI-compatible key in `.env` with no address beside it is refused. `--base-url` to another service sends no key. Setup names any variable in your environment that overrides what it saved. There is no key flag, since your shell would keep it in its history. Variables already in your environment (`LOON_MODEL_PROVIDER`, `LOON_MODEL`, `LOON_MODEL_BASE_URL`, `LOON_MODEL_API_KEY`, `ANTHROPIC_API_KEY`) win over `.env`. With nothing saved, the commands use `claude-haiku-5-5`.
+
+Replies are cached in `data/model_cache/` under a hash of the model and the request. For an OpenAI-compatible service the hash includes its address too, so a reply from one service is never reused for another, even under the same model name. Each run logs its tokens. It logs a dollar cost only for `claude-haiku-5-5`, the one model with a known price, and "no known price" for every other model.
+
 ## Ask a question
 
 `loon-ask` answers a question in plain words from the journal alone, and cites each claim to volume and page:
 
 ```sh
-uv sync --extra embed --extra model
+uv sync --extra embed --extra model     # --extra model only for Claude
 uv run loon-ask "When was the first Lesser Black-backed Gull in Minnesota?"
 uv run loon-ask "Where did Gray Jays nest?" --years 1964-1990 --journal "The Loon" --size 20
 ```
 
-It runs the question through hybrid search, as `loon-search` does, with the same `--years` and `--journal` filters, and sends each result's whole chunk text to a Claude model under its chunk ID and citation. `--size` is the number of passages, 10 by default. The reply must follow a JSON schema: a list of claims, each a sentence that cites the IDs of the passages that state it. Code checks the reply again: a claim that cites no passage, or cites an ID that wasn't sent, sends the reply back with the reason, up to 3 attempts, as `loon-subjects` does. When the passages don't hold the answer, the reply says so with no claims, and the command prints that instead of an answer. A search with no results asks no model.
+It runs the question through hybrid search, as `loon-search` does, with the same `--years` and `--journal` filters, and sends each result's whole chunk text to the [chosen model](#choose-the-model) under its chunk ID and citation. `--size` is the number of passages, 10 by default. The reply must follow a JSON schema: a list of claims, each a sentence that cites the IDs of the passages that state it. Code checks the reply again: a claim that cites no passage, or cites an ID that wasn't sent, sends the reply back with the reason, up to 3 attempts, as `loon-subjects` does. When the passages don't hold the answer, the reply says so with no claims, and the command prints that instead of an answer. A search with no results asks no model.
 
-It prints each claim with numbers for its sources, then the numbered citations, in `loon-search`'s form. The log prints the tokens and the cost. `--model` picks the model, `claude-haiku-5-5` by default. Replies are cached in `data/model_cache/` beside `loon-subjects`' replies, keyed the same way, so asking again costs nothing.
+It prints each claim with numbers for its sources, then the numbered citations, in `loon-search`'s form. The log prints the tokens and, for a model with a known price, the cost. Replies are cached in `data/model_cache/` beside `loon-subjects`' replies, keyed the same way, so asking again costs nothing.
 
 Python code calls `loon_graphrag.ask.answer(model, retrieve, question)`, where `retrieve` is any function from the question to passages. Plain hybrid search is one; graph-expanded search can replace it.
 
@@ -294,7 +321,7 @@ Python code calls `loon_graphrag.ask.answer(model, retrieve, question)`, where `
 `loon-ask-score` builds a question set from `article_index.jsonl`, answers each question, and scores the answers:
 
 ```sh
-uv sync --extra embed --extra model
+uv sync --extra embed --extra model     # --extra model only for Claude
 uv run loon-ask-score                   # data/chunks, data/reference, data/eval
 uv run loon-ask-score --regenerate      # build the question set again
 ```
@@ -374,17 +401,14 @@ It prints precision, recall, and F1 for species and for groups, for all pages, t
 
 ## Decide which species each article is about
 
-A species tag says a chunk names a bird. It can't tell the subject of a two-paragraph note documenting a first state record from a name in a list of other birds seen. `loon-subjects` groups each chunk file's chunks into its articles and notes, never running one across two issues, then asks a Claude model which tagged species each one is about and what kind of record it reports.
+A species tag says a chunk names a bird. It can't tell the subject of a two-paragraph note documenting a first state record from a name in a list of other birds seen. `loon-subjects` groups each chunk file's chunks into its articles and notes, never running one across two issues, then asks the [chosen model](#choose-the-model) which tagged species each one is about and what kind of record it reports.
 
 ```sh
-uv sync --extra model
-ant auth login                          # or set ANTHROPIC_API_KEY in your shell
+uv run loon-model-setup                 # once; see Choose the model
 uv run loon-subjects --dry-run          # list the articles and what would be sent, free
 uv run loon-subjects                    # data/chunks and data/tags to data/subjects
 uv run loon-subjects --model claude-sonnet-5-5
 ```
-
-The Anthropic SDK reads the key from `ant auth login`'s profile or from `ANTHROPIC_API_KEY`. Keep it in your shell or in `.env`, which git ignores; the code never logs it.
 
 It reads the chunk files and the tag files `loon-tag` writes, with the same names. An article starts where the chunk heading changes, and runs over the pages its heading carries on to. A heading for a part of an article, such as "Methods" or "Literature Cited", stays in the article before it. A title whose only text is "by" runs on under the author line, which extraction sometimes reads as a heading. So does a mixed-case heading ending in a colon, such as "Lincoln Sparrow:", which is a label in the text. Text on seasonal report pages is left out, since it is lists that the tags already cover, except an article's text that runs on to a report's first page under its own heading. The printed volume index is left out too. Seasonal report pages come from `seasonal_report_pages.jsonl` in `data/reference/`. Without that file, everything is sent and the command says so. It never reads the species index.
 

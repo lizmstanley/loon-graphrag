@@ -55,6 +55,10 @@ class FakeModelClient:
     def model(self) -> str:
         return self._model
 
+    @property
+    def cache_scope(self) -> dict[str, str]:
+        return {}
+
     def complete(self, request: ModelRequest) -> ModelReply:
         self.requests.append(request)
         return ModelReply(self.replies.popleft(), Usage(100, 10))

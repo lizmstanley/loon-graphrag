@@ -21,9 +21,7 @@ from loon_graphrag.articles import (
 from loon_graphrag.issue import Issue
 from loon_graphrag.jsonl import JsonlFieldError, Row, field, optional_field, read_rows
 from loon_graphrag.model_client import (
-    DEFAULT_MODEL,
     NO_USAGE,
-    AnthropicModelClient,
     ModelClient,
     ModelRequest,
     Turn,
@@ -36,6 +34,7 @@ from loon_graphrag.model_replies import (
     InvalidReplyError,
     NoValidReplyError,
 )
+from loon_graphrag.model_settings import add_model_arguments, build_client, settings_from_args
 from loon_graphrag.sections import SEASONAL_REPORT_PAGES, SeasonalPages, load_seasonal_pages
 from loon_graphrag.tagging import (
     DEFAULT_CHUNK_DIR,
@@ -476,7 +475,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--tags", type=Path, default=DEFAULT_TAG_DIR, help="folder of tag files")
     parser.add_argument("--out", type=Path, default=DEFAULT_SUBJECT_DIR)
     parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE_DIR)
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    add_model_arguments(parser)
     parser.add_argument("--examples", type=Path, help="JSON Lines file of worked examples")
     parser.add_argument("--settings", type=Path, default=DEFAULT_SETTINGS, help="for tuning years")
     parser.add_argument(
@@ -494,10 +493,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     tune_years = load_settings(args.settings).tune_years
     examples = load_examples(args.examples, tune_years) if args.examples else []
-    finder = SubjectFinder(AnthropicModelClient(args.model), args.cache, examples)
-    runs = list(find_subjects(args.chunk_dir, args.tags, args.out, seasonal, finder, args.model))
+    settings = settings_from_args(parser, args)
+    finder = SubjectFinder(build_client(settings), args.cache, examples)
+    runs = list(
+        find_subjects(args.chunk_dir, args.tags, args.out, seasonal, finder, settings.model)
+    )
     for run in runs:
-        logger.info("%s", _issue_line(run, args.model))
+        logger.info("%s", _issue_line(run, settings.model))
     if any(run.failed for run in runs):
         raise SystemExit("subjects: some articles got no valid reply; run again to retry them")
 

@@ -15,9 +15,7 @@ from loon_graphrag.fetch import year_range
 from loon_graphrag.index import DEFAULT_ALIAS, DEFAULT_URL, indexed_model
 from loon_graphrag.issue import FLICKER, LOON
 from loon_graphrag.model_client import (
-    DEFAULT_MODEL,
     NO_USAGE,
-    AnthropicModelClient,
     ModelRequest,
     Turn,
     Usage,
@@ -29,6 +27,7 @@ from loon_graphrag.model_replies import (
     InvalidReplyError,
     NoValidReplyError,
 )
+from loon_graphrag.model_settings import add_model_arguments, build_client, settings_from_args
 from loon_graphrag.search import (
     DEFAULT_SIZE,
     Passage,
@@ -282,7 +281,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--years", type=year_range, help="a year or range: 1957, 1950-1959")
     parser.add_argument("--journal", choices=[FLICKER, LOON])
     parser.add_argument("--size", type=int, default=DEFAULT_SIZE, help="passages to send")
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    add_model_arguments(parser)
     parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE_DIR)
     parser.add_argument("--url", default=DEFAULT_URL, help="OpenSearch URL")
     parser.add_argument("--index", default=DEFAULT_ALIAS, help="index alias")
@@ -292,10 +291,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         check_input(args.question, filters, args.size)
     except (SearchQueryError, SearchSizeError, SearchYearsError) as err:
         parser.error(str(err))
+    settings = settings_from_args(parser, args)
     quiet_logging()
     client = OpenSearch(hosts=[args.url], timeout=60)
     embedder = SentenceTransformerEmbedder(indexed_model(client, args.index))
-    model = CheckedModel(AnthropicModelClient(args.model), args.cache)
+    model = CheckedModel(build_client(settings), args.cache)
 
     def retrieve(question: str) -> list[Passage]:
         return search_passages(
@@ -307,7 +307,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     except NoValidReplyError as err:
         raise SystemExit(str(err)) from err
     print(format_answer(result))
-    logger.info("%s", usage_line(args.model, result.usage, result.is_cached))
+    logger.info("%s", usage_line(settings.model, result.usage, result.is_cached))
 
 
 if __name__ == "__main__":

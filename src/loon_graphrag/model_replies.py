@@ -104,6 +104,7 @@ class CheckedModel:
             "system": first.system,
             "turns": [[turn.role, turn.text] for turn in first.turns],
             "schema": first.schema,
+            **self._client.cache_scope,
         }
         return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 

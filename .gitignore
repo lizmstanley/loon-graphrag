@@ -16,6 +16,7 @@ data/
 
 # Local config and working state
 .env
+.env.part
 .factory/
 .vscode/
 .idea/

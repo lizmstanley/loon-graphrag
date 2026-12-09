@@ -103,3 +103,29 @@ def test_an_issue_narrows_a_page_to_that_issue(client, indexed):
 def test_a_passage_is_found_by_chunk_id(client, indexed):
     assert passage(client, "2018-4-p2-0", alias=indexed).text == GRAY_JAY
     assert passage(client, "2018-4-p2-9", alias=indexed) is None
+
+
+@pytest.fixture
+def two_years(client, alias, tmp_path, reference_dir, embedder):
+    """The same note in 2017, 2018, and 2019: only the text's year tells them apart."""
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    for year in (2017, 2018, 2019):
+        write_jsonl(
+            chunk_dir / f"{year}-4.jsonl",
+            [chunk_row(f"{year}-4-p2-0", GRAY_JAY, year=year, printed_page=120)],
+        )
+    for _ in index_folder(client, alias, chunk_dir, reference_dir, embedder):
+        pass
+    return alias
+
+
+def test_a_year_in_the_query_finds_that_volume_and_the_next(client, two_years, embedder):
+    results = search(client, embedder, "Gray Jay 2018", alias=two_years)
+    assert sorted(ids(results)) == ["2018-4-p2-0", "2019-4-p2-0"]
+
+
+def test_a_year_filter_from_the_caller_wins_over_the_query(client, two_years, embedder):
+    filters = SearchFilters(years=range(2017, 2018))
+    results = search(client, embedder, "Gray Jay 2018", filters, alias=two_years)
+    assert ids(results) == ["2017-4-p2-0"]

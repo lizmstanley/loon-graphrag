@@ -183,8 +183,8 @@ def metrics(outcomes: Sequence[Outcome]) -> Metrics:
 
 
 def scopes(tune_years: Set[int]) -> list[tuple[str, Callable[[Question], bool]]]:
-    """All questions, held-out and tuning years, each journal, then each kind and each
-    kind per journal."""
+    """All questions, held-out and tuning years, each journal, then each kind, each
+    kind per journal, and each kind in held-out and in tuning years."""
 
     def held_out(question: Question) -> bool:
         return question.year not in tune_years
@@ -194,6 +194,9 @@ def scopes(tune_years: Set[int]) -> list[tuple[str, Callable[[Question], bool]]]
 
     def of_kind(kind: QuestionKind, journal: str | None = None) -> Callable[[Question], bool]:
         return lambda q: q.kind is kind and journal in (None, journal_name(q.year))
+
+    def of_kind_in(kind: QuestionKind, is_held_out: bool) -> Callable[[Question], bool]:
+        return lambda q: q.kind is kind and held_out(q) is is_held_out
 
     return [
         ("all", lambda q: True),
@@ -208,6 +211,8 @@ def scopes(tune_years: Set[int]) -> list[tuple[str, Callable[[Question], bool]]]
                 (kind.value, of_kind(kind)),
                 (f"{kind.value} / {FLICKER}", of_kind(kind, FLICKER)),
                 (f"{kind.value} / {LOON}", of_kind(kind, LOON)),
+                (f"{kind.value} / held-out years", of_kind_in(kind, True)),
+                (f"{kind.value} / tuning years", of_kind_in(kind, False)),
             )
         ),
     ]

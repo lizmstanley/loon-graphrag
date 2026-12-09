@@ -44,37 +44,54 @@ $ uv run loon-search "Lesser Black-backed Gull first state record" --size 3
 
 The 1984 article on the first state record, which topped this search over the five sample issues, is no longer in the top three over the full archive. With `--size 10` it ranks 8th. The OCR slips in the headings ("BlACK", "KITnWAKE") are in the journal's text layer.
 
-`loon-search-score` scores search against the pages the species index names (see [Score search](#score-search)). The baseline run, saved as `baseline`, asks 929 questions from the full archive: up to 20 per kind and decade, seed 12. Before sampling, 10,583 questions were left out because no chunk cites one of their pages: 151 article, 6,999 species-year, 626 historical-name, 26 seasonal-report, and 2,781 species-season. It took under a minute.
+`loon-search-score` scores search against the pages the species index names (see [Score search](#score-search)). It asks 929 questions from the full archive: up to 20 per kind and decade, seed 12. Before sampling, 10,583 questions were left out because no chunk cites one of their pages: 151 article, 6,999 species-year, 626 historical-name, 26 seasonal-report, and 2,781 species-season. A run takes about a minute.
+
+Every kind but `article` names a year or a season. The first run, saved as `baseline`, searched those words as plain text, so "1990" also matched 1980, 1991, and page numbers one digit off. Search now reads them as dates (see [Search](#search)). The run saved as `year-season`, beside `baseline`:
 
 | Questions | Count | hit@1 | hit@10 | recall@10 | MRR@10 |
 |---|---:|---:|---:|---:|---:|
-| All | 929 | 0.080 | 0.187 | 0.124 | 0.108 |
-| Held-out years | 748 | 0.087 | 0.195 | 0.127 | 0.116 |
-| Tuning years | 181 | 0.050 | 0.155 | 0.110 | 0.074 |
-| *The Flicker* | 306 | 0.078 | 0.167 | 0.139 | 0.102 |
-| *The Loon* | 623 | 0.080 | 0.197 | 0.116 | 0.111 |
+| All | 929 | 0.080 → 0.386 | 0.187 → 0.793 | 0.124 → 0.548 | 0.108 → 0.524 |
+| Held-out years | 748 | 0.087 → 0.397 | 0.195 → 0.802 | 0.127 → 0.554 | 0.116 → 0.535 |
+| Tuning years | 181 | 0.050 → 0.343 | 0.155 → 0.757 | 0.110 → 0.524 | 0.074 → 0.477 |
+| *The Flicker* | 306 | 0.078 → 0.232 | 0.167 → 0.552 | 0.139 → 0.442 | 0.102 → 0.341 |
+| *The Loon* | 623 | 0.080 → 0.462 | 0.197 → 0.912 | 0.116 → 0.600 | 0.111 → 0.614 |
 
-By kind and journal:
+By kind and journal, in the `year-season` run:
 
 | Kind | Journal | Count | hit@1 | hit@10 | recall@10 | MRR@10 |
 |---|---|---:|---:|---:|---:|---:|
-| `article` | both | 160 | 0.425 | 0.756 | 0.648 | 0.524 |
-| | *The Flicker* | 68 | 0.353 | 0.647 | 0.563 | 0.432 |
-| | *The Loon* | 92 | 0.478 | 0.837 | 0.711 | 0.592 |
-| `species-year` | both | 204 | 0.015 | 0.088 | 0.023 | 0.033 |
-| | *The Flicker* | 66 | 0.000 | 0.015 | 0.015 | 0.002 |
-| | *The Loon* | 138 | 0.022 | 0.123 | 0.027 | 0.049 |
-| `historical-name` | both | 200 | 0.015 | 0.070 | 0.013 | 0.024 |
-| | *The Flicker* | 68 | 0.000 | 0.015 | 0.007 | 0.005 |
-| | *The Loon* | 132 | 0.023 | 0.098 | 0.016 | 0.034 |
-| `seasonal-report` | both | 165 | 0.000 | 0.115 | 0.011 | 0.024 |
-| | *The Flicker* | 40 | 0.000 | 0.075 | 0.021 | 0.014 |
-| | *The Loon* | 125 | 0.000 | 0.128 | 0.008 | 0.027 |
-| `species-season` | both | 200 | 0.000 | 0.010 | 0.010 | 0.004 |
-| | *The Flicker* | 64 | 0.000 | 0.031 | 0.031 | 0.013 |
-| | *The Loon* | 136 | 0.000 | 0.000 | 0.000 | 0.000 |
+| `article` | both | 160 | 0.438 | 0.756 | 0.651 | 0.534 |
+| | *The Flicker* | 68 | 0.368 | 0.662 | 0.578 | 0.446 |
+| | *The Loon* | 92 | 0.489 | 0.826 | 0.704 | 0.599 |
+| `species-year` | both | 204 | 0.510 | 0.755 | 0.560 | 0.609 |
+| | *The Flicker* | 66 | 0.212 | 0.318 | 0.287 | 0.255 |
+| | *The Loon* | 138 | 0.652 | 0.964 | 0.691 | 0.778 |
+| `historical-name` | both | 200 | 0.475 | 0.730 | 0.504 | 0.585 |
+| | *The Flicker* | 68 | 0.147 | 0.265 | 0.207 | 0.194 |
+| | *The Loon* | 132 | 0.644 | 0.970 | 0.657 | 0.786 |
+| `seasonal-report` | both | 165 | 0.315 | 0.933 | 0.204 | 0.524 |
+| | *The Flicker* | 40 | 0.250 | 0.975 | 0.451 | 0.519 |
+| | *The Loon* | 125 | 0.336 | 0.920 | 0.125 | 0.525 |
+| `species-season` | both | 200 | 0.190 | 0.810 | 0.781 | 0.369 |
+| | *The Flicker* | 64 | 0.188 | 0.719 | 0.703 | 0.365 |
+| | *The Loon* | 136 | 0.191 | 0.853 | 0.817 | 0.371 |
 
-Article headlines find their article: three in four land in the top 10. Every other kind names a year or a season, and search doesn't read the year in a query as a date. "Summer 1936 seasonal report" returns no 1936 page in its top 10: they come from volumes printed between 1949 and 2002, ranked by the words alone. Of 8,923 pages returned, 207 were relevant: 196 of 7,810 with a header page, 11 of 640 with an inferred page, and none of 473 with no printed page.
+By kind, held-out and tuning years apart, `baseline` → `year-season`. `loon-search-score` now prints these rows. Both runs were saved before it did, so both sides here were computed from the per-question ranks the runs saved:
+
+| Kind | Years | Count | hit@10 | MRR@10 |
+|---|---|---:|---:|---:|
+| `article` | held-out | 130 | 0.777 → 0.777 | 0.560 → 0.566 |
+| | tuning | 30 | 0.667 → 0.667 | 0.368 → 0.393 |
+| `species-year` | held-out | 170 | 0.088 → 0.776 | 0.035 → 0.627 |
+| | tuning | 34 | 0.088 → 0.647 | 0.025 → 0.517 |
+| `historical-name` | held-out | 157 | 0.070 → 0.739 | 0.022 → 0.588 |
+| | tuning | 43 | 0.070 → 0.698 | 0.030 → 0.572 |
+| `seasonal-report` | held-out | 132 | 0.129 → 0.932 | 0.028 → 0.529 |
+| | tuning | 33 | 0.061 → 0.939 | 0.008 → 0.501 |
+| `species-season` | held-out | 159 | 0.013 → 0.805 | 0.005 → 0.365 |
+| | tuning | 41 | 0.000 → 0.829 | 0.000 → 0.385 |
+
+Held-out years gained as much as tuning years did, so the one tuned value, the rank boost for a named year's volume, did not fit the tuning years alone. Four in five questions that name a year or a season now find a relevant page in the top 10, and *The Loon*'s species-year and historical-name questions find one almost every time. *The Flicker*'s lag behind: 0.318 and 0.265. A seasonal report fills more pages than the top 10 can hold, so its recall stays low while its hit@10 is 0.933. "Summer 1936 seasonal report" now returns only pages of the 1936 summer report in its top 10, where `baseline` returned no 1936 page. Article headlines are unchanged, apart from a few that name a year. Of 8,442 pages returned, 1,865 were relevant: 1,749 of 7,537 with a header page, 116 of 638 with an inferred page, and none of 267 with no printed page.
 
 ### Answers
 
@@ -94,12 +111,12 @@ The 1984 article on that record didn't make the top 10 passages, so the answer r
 
 | Questions | Count | Retrieved | Correct | Not found | Claims | Unsupported |
 |---|---:|---:|---:|---:|---:|---:|
-| All | 42 | 0.476 | 0.476 | 13 | 72 | 0.056 |
+| All | 42 | 0.929 | 0.881 | 0 | 121 | 0.083 |
 | First state records | 14 | 0.786 | 0.786 | 0 | 32 | 0.062 |
-| Nesting | 14 | 0.357 | 0.357 | 4 | 28 | 0.071 |
-| Unusual observations | 14 | 0.286 | 0.286 | 9 | 12 | 0.000 |
+| Nesting | 14 | 1.000 | 1.000 | 0 | 58 | 0.086 |
+| Unusual observations | 14 | 1.000 | 0.857 | 0 | 31 | 0.097 |
 
-Just under half the answers cite the article the question came from. Search is what limits it: the article was among the passages for 20 of the 42 questions, and every one of those answers cites it. Of the other 22, the model said the passages don't answer 13. 4 of the 72 claims weren't supported by the passages they cite, as a second model call judged them. A correct answer must cite the article itself, so an answer from a later note on the same record, like the gull above, counts as wrong. With no cache, the run takes 301,267 input and 19,975 output tokens, about $0.04.
+Most answers cite the article the question came from. The nesting and unusual-observation questions name the year the journal reported it, and search reads that year as a date. Before it did, the article was among the passages for 20 of the 42 questions; now it is for 39. 37 of those 39 answers cite it. The other two, on a Northern Shrike in 1992 and an American Barn Owl in 1960, cite other pages. The first-state-record questions name no year, so their numbers are unchanged. 10 of the 121 claims weren't supported by the passages they cite, as a second model call judged them, up from 4 of 72. A correct answer must cite the article itself, so an answer from a later note on the same record, like the gull above, counts as wrong. With no cache, the run takes 334,896 input and 32,035 output tokens, about $0.05.
 
 ### Species tagging
 
@@ -282,6 +299,18 @@ Each query runs two searches at once and merges them:
 
 The `loon-chunks-hybrid` search pipeline merges the two lists with reciprocal rank fusion: a passage scores by its rank in each list, not by raw scores that are not comparable. `loon-index` creates or updates the pipeline.
 
+Years and seasons in the question become filters, and only the other words are searched:
+
+| In the question | Searches volumes | Also |
+|---|---|---|
+| a year, as in "Canada Jay 1990" | 1990 and 1991 | 1990 ranks first in keyword search |
+| a range, "1950-1959", "1950-59", or "1950 to 1959" | 1950 to 1959 | |
+| a decade, "1950s" | 1950 to 1959 | |
+| a season with a year, "Fall 1984" or "fall of 1984" | 1984 and 1985 | seasonal reports only |
+| a season with a range, "winter 1984-85" | 1984 to 1986 | seasonal reports only |
+
+A year reaches the next volume because a sighting late in the year can be printed in the next year's reports, and every seasonal report is printed in its season's year or the next. A season keeps its word in the search, since it tells apart the reports one volume prints. Seasons are spring, summer, fall, and winter. A question with several dates searches the span from the first year to the last, ranks no year first, and limits to seasonal reports only when every date is a season. Only years from 1929 to this year count, so other four-digit numbers stay words. A place name that ends in a season word reads as a season when a year follows it: "Cold Spring 1990" searches the spring 1990 reports. `--years` and `--section` win over what the question names, and the MCP server's `first_year` and `last_year` do too. `loon-ask` and the MCP server search the same way.
+
 | Option | Meaning |
 |---|---|
 | `--years` | a year or a range, such as `1957` or `1950-1959` |
@@ -327,7 +356,7 @@ Each query takes search's top 10 chunks and collapses them to distinct pages, so
 | `recall_at_10` | share of a question's relevant pages found, averaged |
 | `mrr_at_10` | mean of 1 over the rank of the first relevant page, 0 when none |
 
-Each metric is printed for all questions, held-out and tuning years (`tune_years` in `tag_settings.json`), each journal, each kind, and each kind per journal. Then it counts the pages returned by page source (`header`, `inferred`, `none`) and how many were relevant, since an inferred page can be off by one. It also prints the questions left out per kind for a page no chunk cites.
+Each metric is printed for all questions, held-out and tuning years (`tune_years` in `tag_settings.json`), each journal, each kind, each kind per journal, and each kind in held-out and in tuning years. Then it counts the pages returned by page source (`header`, `inferred`, `none`) and how many were relevant, since an inferred page can be off by one. It also prints the questions left out per kind for a page no chunk cites.
 
 A label is letters, digits, `.`, `_`, and `-`, and a saved run is never overwritten. `--compare` refuses a run made on another question set or with other tuning years, since its numbers aren't comparable. The search runs against the index at `--url` and `--index`, so score after `loon-index` has indexed the chunk folder.
 

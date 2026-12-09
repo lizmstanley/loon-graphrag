@@ -76,11 +76,11 @@ def test_a_typed_key_is_saved_and_never_said(tmp_path, built):
     assert not any("gm-key" in line for line in said)
 
 
-def test_claude_with_a_blank_key_keeps_the_saved_one(tmp_path, built):
+def test_claude_with_a_blank_key_keeps_its_key_and_drops_the_address_and_its_key(tmp_path, built):
     env = tmp_path / ".env"
     env.write_text(
         "ANTHROPIC_API_KEY=sk-ant\nLOON_MODEL_PROVIDER=openai-compatible\n"
-        "LOON_MODEL_BASE_URL=http://localhost:1234/v1\n",
+        "LOON_MODEL_BASE_URL=https://api.openai.com/v1\nLOON_MODEL_API_KEY=sk-openai\n",
         encoding="utf-8",
     )
     settings, _ = setup(env, ["", ""], [""])
@@ -108,27 +108,12 @@ def test_a_provider_number_out_of_range_is_asked_again_then_refused(tmp_path, bu
     assert built == []
 
 
-def test_setup_names_each_saved_setting_the_environment_overrides(tmp_path, built):
+def test_setup_names_only_the_model_flag_and_never_the_key(tmp_path, built):
     said: list[str] = []
     environ = {"LOON_MODEL_API_KEY": "sk-old", "LOON_MODEL": "gpt-5-mini"}
     setup(tmp_path / ".env", ["2", "gpt-5-mini", ""], ["sk-new"], said, environ)
     assert said[-1] == (
-        "Your environment sets LOON_MODEL_API_KEY, which wins over the saved choice."
+        f"Saved to {tmp_path / '.env'}, readable only by you. Every model command uses it; "
+        "--model overrides the model for one run."
     )
     assert not any("sk-old" in line or "sk-new" in line for line in said)
-
-
-def test_setup_names_no_variable_that_the_chosen_provider_ignores(tmp_path, built):
-    said: list[str] = []
-    environ = {"LOON_MODEL_BASE_URL": "http://localhost:11434/v1"}
-    setup(tmp_path / ".env", ["1", ""], [""], said, environ)
-    assert said[-1].startswith("Saved to ")
-
-
-def test_setup_names_only_the_provider_when_the_environment_switches_it(tmp_path, built):
-    said: list[str] = []
-    environ = {"LOON_MODEL_PROVIDER": "anthropic", "LOON_MODEL_BASE_URL": "http://x:11434/v1"}
-    setup(tmp_path / ".env", ["2", "gpt-5-mini", ""], ["sk-new"], said, environ)
-    assert said[-1] == (
-        "Your environment sets LOON_MODEL_PROVIDER, which wins over the saved choice."
-    )

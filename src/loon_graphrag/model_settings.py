@@ -1,5 +1,5 @@
-"""Which model answers: settings saved in `.env`, which the environment and then command-line
-flags override."""
+"""Which model answers: settings saved in `.env`, which the environment overrides, and
+`--model` for one run."""
 
 import argparse
 import os
@@ -29,7 +29,7 @@ type Provider = Literal["anthropic", "openai-compatible"]
 
 
 class ModelSettingsError(ValueError):
-    """model_settings: the saved settings, environment, and flags don't name a usable model."""
+    """model_settings: the saved settings and environment name no usable model."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(f"model_settings: {reason}")
@@ -70,76 +70,50 @@ def _pair(line: str) -> tuple[str, str] | None:
     return name, value
 
 
-@dataclass(frozen=True)
-class _Layer:
-    """One source of settings: the saved file or the environment."""
-
-    provider: str
-    model: str | None
-    base_url: str | None
-    api_key: str | None = field(repr=False)
-
-
-def _layer(values: Mapping[str, str], provider: str) -> _Layer:
-    """@param provider: the provider when this source names none."""
-    return _Layer(
-        values.get(PROVIDER_VAR) or provider,
-        values.get(MODEL_VAR) or None,
-        values.get(BASE_URL_VAR) or None,
-        values.get(API_KEY_VAR) or None,
-    )
-
-
 def resolve_settings(
-    saved: Mapping[str, str],
-    environ: Mapping[str, str],
-    provider: str | None = None,
-    model: str | None = None,
-    base_url: str | None = None,
+    saved: Mapping[str, str], environ: Mapping[str, str], model: str | None = None
 ) -> ModelSettings:
     """
-    Each value comes from its flag, else the environment, else the saved file. A model and
-    address belong to the provider of the source that set them, so a source naming another
-    provider than the chosen one adds neither. Environment values that name no provider
-    belong to the chosen one: the flag's, else the saved one. An OpenAI-compatible key goes
-    only to the address set beside it in the same source; a key exported with no address
-    goes to the saved address, never to an address from a flag.
+    Each value comes from the environment, else the saved file, else its default, and `model`
+    wins over both. The address and key come as a pair: from the environment when it sets
+    either, else from the saved file, so a key goes only to the address set beside it.
 
     @raises ModelSettingsError: an unknown provider, an OpenAI-compatible one with no model
-        or address, or a saved OpenAI-compatible key with no saved address.
+        or address, or a key with no address beside it.
     """
-    file = _layer(saved, ANTHROPIC)
-    env = _layer(environ, provider or file.provider)
-    chosen = provider or env.provider
-    if chosen == ANTHROPIC and base_url:
-        raise ModelSettingsError(f"--base-url applies only to {OPENAI_COMPATIBLE}")
-    if chosen not in PROVIDERS:
-        raise ModelSettingsError(f"unknown provider {chosen!r}; expected one of {PROVIDERS}")
-    layers = [layer for layer in (env, file) if layer.provider == chosen]
-    chosen_model = model or next((lay.model for lay in layers if lay.model), None)
-    if chosen == ANTHROPIC:
-        key = environ.get(ANTHROPIC_KEY_VAR) or saved.get(ANTHROPIC_KEY_VAR) or None
+    provider = _value(PROVIDER_VAR, saved, environ) or ANTHROPIC
+    if provider not in PROVIDERS:
+        raise ModelSettingsError(f"unknown provider {provider!r}; expected one of {PROVIDERS}")
+    chosen_model = model or _value(MODEL_VAR, saved, environ)
+    if provider == ANTHROPIC:
+        key = _value(ANTHROPIC_KEY_VAR, saved, environ)
         return ModelSettings(ANTHROPIC, chosen_model or DEFAULT_MODEL, api_key=key)
-    if file.provider == chosen and file.api_key and not file.base_url:
+    base_url, key = _address_and_key(saved, environ)
+    if not chosen_model or not base_url:
         raise ModelSettingsError(
-            f"{ENV_FILE} has {API_KEY_VAR} but no {BASE_URL_VAR}, so the key has no address "
-            "to go to; run loon-model-setup, or add the address beside the key"
+            f"{OPENAI_COMPATIBLE} needs a model and a base URL; run loon-model-setup"
         )
-    chosen_url = base_url or next((lay.base_url for lay in layers if lay.base_url), None)
-    if not chosen_model or not chosen_url:
-        raise ModelSettingsError(
-            f"{OPENAI_COMPATIBLE} needs a model and a base URL; run loon-model-setup, "
-            "or pass --model and --base-url"
-        )
-    keys = (lay.api_key for lay in layers if lay.api_key and _is_key_for(lay, chosen_url, base_url))
-    key = next(keys, None)
-    return ModelSettings(OPENAI_COMPATIBLE, chosen_model, chosen_url, key)
+    return ModelSettings(OPENAI_COMPATIBLE, chosen_model, base_url, key)
 
 
-def _is_key_for(layer: _Layer, chosen_url: str, flag_url: str | None) -> bool:
-    if layer.base_url is None:
-        return flag_url is None
-    return layer.base_url == chosen_url
+def _value(name: str, saved: Mapping[str, str], environ: Mapping[str, str]) -> str | None:
+    return environ.get(name) or saved.get(name) or None
+
+
+def _address_and_key(
+    saved: Mapping[str, str], environ: Mapping[str, str]
+) -> tuple[str | None, str | None]:
+    """@raises ModelSettingsError: the source of the pair sets a key but no address."""
+    from_environ = bool(environ.get(BASE_URL_VAR) or environ.get(API_KEY_VAR))
+    source, where = (environ, "your environment") if from_environ else (saved, str(ENV_FILE))
+    base_url = source.get(BASE_URL_VAR) or None
+    key = source.get(API_KEY_VAR) or None
+    if key and not base_url:
+        raise ModelSettingsError(
+            f"{where} sets {API_KEY_VAR} but no {BASE_URL_VAR}, so the key has no address "
+            "to go to; set both there, or run loon-model-setup"
+        )
+    return base_url, key
 
 
 def build_client(settings: ModelSettings) -> ModelClient:
@@ -151,18 +125,14 @@ def build_client(settings: ModelSettings) -> ModelClient:
 
 
 def add_model_arguments(parser: argparse.ArgumentParser) -> None:
-    """The flags that override the saved model for one run. A key is never a flag, since
-    the shell would keep it in its history."""
-    parser.add_argument("--provider", choices=PROVIDERS, help="overrides the saved provider")
+    """The provider, address, and key are never flags: switching provider means running
+    setup again, and the shell would keep a key in its history."""
     parser.add_argument("--model", help=f"overrides the saved model; default {DEFAULT_MODEL}")
-    parser.add_argument("--base-url", help=f"the {OPENAI_COMPATIBLE} service's address")
 
 
 def settings_from_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> ModelSettings:
     """Reads `.env` in the current folder; a bad combination exits through the parser."""
     try:
-        return resolve_settings(
-            read_env_file(ENV_FILE), os.environ, args.provider, args.model, args.base_url
-        )
+        return resolve_settings(read_env_file(ENV_FILE), os.environ, args.model)
     except ModelSettingsError as err:
         parser.error(err.reason)

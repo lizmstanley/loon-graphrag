@@ -19,6 +19,9 @@ _POSSESSIVE_AFTER_S = re.compile(r"s['’]s\b")
 _CODE_WORDS = re.compile(r"[^\W\d_]+")
 _NOT_SPECIES = re.compile(r"\bsp\.|/| x ", re.IGNORECASE)
 _CODE_LETTERS = {1: (4,), 2: (2, 2), 3: (1, 1, 2)}
+_HYBRID = re.compile(r" x ", re.IGNORECASE)
+_SPUH = "sp."
+SPECIES = "species"
 
 
 class NameKind(StrEnum):
@@ -214,6 +217,21 @@ def _banding_codes(rows: list[AouName]) -> dict[str, str]:
     }
     counts = Counter(codes.values())
     return {code: name for name, code in codes.items() if counts[code] == 1}
+
+
+def taxon_category(name: str, scispecies: str) -> str:
+    """
+    @param scispecies: the `aou` species epithet, "sp." for a genus-level bird such as
+        "Empidonax flycatcher" or a form such as "Redpoll (Hoary)".
+    @returns SPECIES, "slash", "hybrid", "form", or "spuh".
+    """
+    if "/" in name:
+        return "slash"
+    if _HYBRID.search(name):
+        return "hybrid"
+    if scispecies == _SPUH:
+        return "form" if "(" in name else "spuh"
+    return SPECIES
 
 
 def banding_code(name: str) -> str | None:

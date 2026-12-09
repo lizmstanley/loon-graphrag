@@ -13,6 +13,7 @@ from pathlib import Path
 from loon_graphrag.issue import FIRST_LOON_YEAR, FIRST_VOLUME_YEAR, Issue
 from loon_graphrag.jsonl import field, optional_field, read_rows
 from loon_graphrag.species_names import NameDictionary, load_names, normalize
+from loon_graphrag.state_checklist import StateList, load_state_list
 from loon_graphrag.tagging import (
     DEFAULT_CHUNK_DIR,
     DEFAULT_REFERENCE_DIR,
@@ -352,9 +353,12 @@ def _tuning_f1(
     return score(truth.species, predictions.species, predictions.pages.keys()).f1
 
 
-def report(truth: Truth, predictions: Predictions, settings: TagSettings, top: int) -> list[str]:
+def report(
+    truth: Truth, predictions: Predictions, settings: TagSettings, state: StateList, top: int
+) -> list[str]:
     """Scores per split, journal, held-out journal and decade, and issue at each issue's
-    page offset, then the largest disagreements."""
+    page offset, then the largest disagreements and the tagged species off the state
+    list."""
     offsets = page_offsets(truth, predictions)
     predictions = aligned(predictions, offsets)
     pages = predictions.pages
@@ -384,6 +388,7 @@ def report(truth: Truth, predictions: Predictions, settings: TagSettings, top: i
             lines.append(_score_line(label, kept, truth, predictions))
     lines += _notes(truth, predictions, offsets)
     lines += _disagreements(truth, predictions, top)
+    lines += off_state_list(predictions.species, state, top)
     return lines
 
 
@@ -447,6 +452,25 @@ def _disagreements(truth: Truth, predictions: Predictions, top: int) -> list[str
     ]
 
 
+def off_state_list(pairs: Set[Pair], state: StateList, top: int) -> list[str]:
+    """
+    A tagged species the state checklist lacks is likely an OCR slip or a misidentified
+    bird. Spuhs, slashes, hybrids, and forms are not checklist species, so they are left
+    out.
+    """
+    species = {pair for pair in pairs if state.unlisted_species(pair[2])}
+    removed = {pair for pair in species if pair[2] in state.removed}
+    unlisted = species - removed
+    names = ", ".join(state.unresolved) or "none"
+    return [
+        "",
+        f"Tagged species not on the state list: {len({p[2] for p in unlisted})} species, "
+        f"{len(unlisted)} page tags; most tagged: {_counts(unlisted, top)}",
+        f"Tagged species removed from the state list: {_counts(removed, top)}",
+        f"State checklist names that resolve to no single species: {names}.",
+    ]
+
+
 def _counts(pairs: Iterable[Pair], top: int) -> str:
     counts = Counter(name for _, _, name in pairs)
     return ", ".join(f"{name} ({n})" for name, n in _most_common(counts, top)) or "none"
@@ -483,13 +507,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     dictionary = load_names(args.reference)
     truth = load_truth(args.reference, dictionary)
     settings = load_settings(args.settings)
+    state = load_state_list(args.reference, dictionary)
     if args.tune:
         settings, predictions = _tune_and_write(
             args.chunks, args.settings, dictionary, truth, settings
         )
     else:
         predictions = read_tags(args.tag_dir)
-    for line in report(truth, predictions, settings, args.top):
+    for line in report(truth, predictions, settings, state, args.top):
         logger.info("%s", line)
 
 

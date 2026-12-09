@@ -12,7 +12,8 @@ from pathlib import Path
 from loon_graphrag.issue import FIRST_LOON_YEAR, FIRST_VOLUME_YEAR
 from loon_graphrag.jsonl import field, optional_field, read_rows
 from loon_graphrag.species_names import NameDictionary, load_names, normalize
-from loon_graphrag.subjects import DEFAULT_SUBJECT_DIR, Status
+from loon_graphrag.state_checklist import BASE_PERIOD, RARE, StateList, load_state_list
+from loon_graphrag.subjects import DEFAULT_SUBJECT_DIR, RecordKind, Status
 from loon_graphrag.tag_scores import PageKey, Pair, score
 from loon_graphrag.tagging import DEFAULT_REFERENCE_DIR, DEFAULT_SETTINGS, load_settings
 
@@ -21,6 +22,7 @@ logger = logging.getLogger(__name__)
 ARTICLE_INDEX = "article_index.jsonl"
 DEFAULT_TOP = 15
 RECORDS_COMMITTEE = re.compile(r"records committee", re.IGNORECASE)
+CHECKED_KINDS = (RecordKind.FIRST_STATE_RECORD, RecordKind.RARE_RECORD)
 
 
 @dataclass(frozen=True)
@@ -45,14 +47,17 @@ class IndexTruth:
 class SubjectRecord:
     """
     @param is_failed: the article got no valid reply, so it has no subjects to score.
+    @param rarity_claims: each subject with a kind in CHECKED_KINDS, with that kind.
     """
 
+    year: int
     volume: int
     first_page: int
     last_page: int
     heading: str | None
     subjects: frozenset[str]
     is_failed: bool
+    rarity_claims: frozenset[tuple[str, RecordKind]]
 
 
 @dataclass(frozen=True)
@@ -122,17 +127,22 @@ def read_records(subject_dir: Path) -> tuple[SubjectRecord, ...]:
     records: list[SubjectRecord] = []
     for path in paths:
         for line, row in read_rows(path):
+            subjects = field(path, line, row, "subjects", list)
             records.append(
                 SubjectRecord(
+                    year=field(path, line, row, "year", int),
                     volume=field(path, line, row, "volume", int),
                     first_page=field(path, line, row, "first_page", int),
                     last_page=field(path, line, row, "last_page", int),
                     heading=optional_field(path, line, row, "heading", str),
-                    subjects=frozenset(
-                        field(path, line, s, "species", str)
-                        for s in field(path, line, row, "subjects", list)
-                    ),
+                    subjects=frozenset(field(path, line, s, "species", str) for s in subjects),
                     is_failed=field(path, line, row, "status", str) == Status.FAILED,
+                    rarity_claims=frozenset(
+                        (field(path, line, s, "species", str), RecordKind(kind))
+                        for s in subjects
+                        for kind in field(path, line, s, "record_kinds", list)
+                        if kind in CHECKED_KINDS
+                    ),
                 )
             )
     return tuple(records)
@@ -264,6 +274,47 @@ def _names(pairs: Iterable[Pair], key: PageKey) -> str:
     return ", ".join(sorted(name for v, p, name in pairs if (v, p) == key)) or "none"
 
 
+def state_checks(records: Iterable[SubjectRecord], state: StateList, top: int) -> list[str]:
+    """
+    A first state record or rare record should be of a species the state checklist
+    ranks Casual or Accidental. The checklist's status rests on its base period, so
+    claims from other years are listed apart. Spuhs, slashes, hybrids, and forms are
+    not checklist species, so they are left out.
+    """
+    first, last = BASE_PERIOD.start, BASE_PERIOD.stop - 1
+    periods: list[tuple[str, Callable[[int], bool]]] = [
+        (f"base period, {first} to {last}", lambda year: year in BASE_PERIOD),
+        (f"before the base period, to {first - 1}", lambda year: year < first),
+        (f"after the base period, from {last + 1}", lambda year: year > last),
+    ]
+    lines = ["", "Rare and first state record subjects whose species is not Casual or Accidental:"]
+    for label, keep in periods:
+        claims = [
+            (species, kind)
+            for record in records
+            if keep(record.year)
+            for species, kind in record.rarity_claims
+            if species in state.aou_species
+        ]
+        off = [(species, kind) for species, kind in claims if _is_mismatch(species, state)]
+        lines.append(f"  {label}: {len(off)} of {len(claims)} claims")
+        lines += [f"    {kind}: {_status_counts(off, kind, state, top)}" for kind in CHECKED_KINDS]
+    return lines
+
+
+def _is_mismatch(species: str, state: StateList) -> bool:
+    entry = state.listed.get(species)
+    return entry is None or entry.status not in RARE
+
+
+def _status_counts(
+    claims: Sequence[tuple[str, RecordKind]], kind: RecordKind, state: StateList, top: int
+) -> str:
+    counts = Counter(species for species, k in claims if k == kind)
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:top]
+    return ", ".join(f"{s} ({state.status_label(s)}) {n}" for s, n in ranked) or "none"
+
+
 def _notes(truth: IndexTruth, records: Sequence[SubjectRecord], alignment: Alignment) -> list[str]:
     unresolved = ", ".join(f"{name} ({n})" for name, n in truth.unresolved.most_common())
     return [
@@ -293,11 +344,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--top", type=int, default=DEFAULT_TOP, help="disagreements to list")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    truth = load_index(args.reference, load_names(args.reference))
+    dictionary = load_names(args.reference)
+    truth = load_index(args.reference, dictionary)
     records = read_records(args.subject_dir)
     alignment = align(truth.entries, records)
     tune_years = load_settings(args.settings).tune_years
-    for line in report(alignment, tune_years, args.top) + _notes(truth, records, alignment):
+    state = load_state_list(args.reference, dictionary)
+    lines = report(alignment, tune_years, args.top) + _notes(truth, records, alignment)
+    for line in lines + state_checks(records, state, args.top):
         logger.info("%s", line)
 
 

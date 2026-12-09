@@ -1,6 +1,13 @@
 import pytest
 
-from loon_graphrag.graph import AMBIGUOUS_SPLIT, GROUP, UNRESOLVED, article_id, build_seed
+from loon_graphrag.graph import (
+    AMBIGUOUS_SPLIT,
+    GROUP,
+    STATE_PROPERTIES,
+    UNRESOLVED,
+    article_id,
+    build_seed,
+)
 
 GRAY_JAYS = "2018-p45-gray-jays-at-sax-zim"
 PROCEEDINGS = "2018-p81-proceedings-of-the-minnesota-ornithologists-union"
@@ -39,6 +46,23 @@ def test_taxa_keep_every_aou_row_with_its_family(seed):
     assert taxa["Common Loon"]["category"] == "species"
     assert nodes(seed, "Family")["Gaviidae"]["journal_labels"] == ["Divers", "Loons"]
     assert ("Common Loon", "Gaviidae") in links(seed, "IN_FAMILY", "Taxon")
+
+
+def test_taxa_carry_their_state_checklist_status(seed):
+    taxa = nodes(seed, "Taxon")
+    assert {key: taxa["Merlin"][key] for key in taxa["Merlin"] if key.startswith("state_")} == {
+        "state_status": "R",
+        "state_evidence": None,
+        "state_breeding": True,
+        "state_breeding_note": "H",
+        "state_annotation": "About Merlin.",
+    }
+    assert taxa["American Herring Gull"]["state_status"] == "C"
+    duck = taxa["Long-tailed Duck"]
+    assert {key: duck[key] for key in duck if key.startswith("state_")} == dict.fromkeys(
+        STATE_PROPERTIES
+    )
+    assert seed.skipped["state_checklist: 'Carbonated Warbler' resolves to no single taxon"] == 1
 
 
 def test_counties_join_one_region_per_scheme(seed):

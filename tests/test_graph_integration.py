@@ -47,6 +47,19 @@ def test_a_current_name_reaches_pages_indexed_under_an_older_name(driver, seed):
     ]
 
 
+def test_species_of_one_state_status_reach_their_articles(driver, seed):
+    records, _, _ = driver.execute_query(
+        "MATCH (t:Taxon {state_status: $status})<-[:REFERS_TO]-(:TaxonName)"
+        "<-[:MENTIONS]-(:Article) RETURN DISTINCT t.name AS name, t.state_breeding AS breeds "
+        "ORDER BY name",
+        status="R",
+    )
+    assert [(r["name"], r["breeds"]) for r in records] == [
+        ("Common Loon", True),
+        ("Mallard", False),
+    ]
+
+
 def test_counts_match_the_seed_and_a_rerun_adds_nothing(driver, seed):
     expected_nodes = {group.label: len(group.rows) for group in seed.nodes}
     expected_relationships = Counter()

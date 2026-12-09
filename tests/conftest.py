@@ -17,6 +17,7 @@ from loon_graphrag.model_client import ModelReply, ModelRequest, Usage
 from loon_graphrag.pages import PageSource
 from loon_graphrag.search import Passage
 from loon_graphrag.sections import SEASONAL_REPORT_PAGES, Section
+from loon_graphrag.state_checklist import STATE_CHECKLIST
 from loon_graphrag.synonyms import CLEMENTS
 
 OPENSEARCH_URL = os.environ.get("OPENSEARCH_URL", "http://localhost:9200")
@@ -74,8 +75,15 @@ def write_jsonl(path: Path, rows: Iterable[dict]) -> Path:
     return path
 
 
-def aou_row(bird_name: str, alpha: str, clements_name: str | None = None) -> dict:
-    return {"bird_name": bird_name, "alpha": alpha, "clements_name": clements_name or bird_name}
+def aou_row(
+    bird_name: str, alpha: str, clements_name: str | None = None, scispecies: str = "avis"
+) -> dict:
+    return {
+        "bird_name": bird_name,
+        "alpha": alpha,
+        "clements_name": clements_name or bird_name,
+        "scispecies": "sp." if "(" in bird_name else scispecies,
+    }
 
 
 AOU_ROWS = [
@@ -99,9 +107,37 @@ AOU_ROWS = [
     aou_row("Blackburnian Warbler", "Warbler, Blackburnian"),
     aou_row("Blackpoll Warbler", "Warbler, Blackpoll"),
     aou_row("Red-tailed Hawk", "Hawk, Red-tailed"),
-    aou_row("Quiscalus grackle", "grackle, Quiscalus"),
+    aou_row("Quiscalus grackle", "grackle, Quiscalus", scispecies="sp."),
     aou_row("Common Grackle", "Grackle, Common"),
 ]
+
+
+def checklist_row(name: str, status: str | None, **fields) -> dict:
+    return {
+        "name": name,
+        "sci_name": "Avis avis",
+        "status": status,
+        "evidence": None,
+        "breeding": False,
+        "breeding_note": None,
+        "annotation": f"About {name}.",
+        **fields,
+    }
+
+
+STATE_CHECKLIST_ROWS = [
+    checklist_row("Common Loon", "R", breeding=True, annotation="Breeds north."),
+    checklist_row("Merlin", "R", breeding=True, breeding_note="H"),
+    checklist_row("Mallard", "R"),
+    checklist_row("Herring Gull", "C"),
+    checklist_row("Redpoll", "R"),
+    checklist_row("Snow Goose", "A", evidence="O"),
+    checklist_row("Carbonated Warbler", "A"),
+    checklist_row("Hoary Redpoll", None),
+    checklist_row("Long-tailed Duck", None),
+]
+"""Herring Gull resolves to American Herring Gull. Carbonated Warbler resolves to no
+species. Hoary Redpoll was removed but resolves to the listed Redpoll."""
 
 
 def make_passage(
@@ -208,6 +244,7 @@ def graph_reference_dir(tmp_path):
     folder.mkdir()
     write_jsonl(folder / "aou.jsonl", [graph_aou_row(i, row) for i, row in enumerate(AOU_ROWS)])
     write_jsonl(folder / CLEMENTS, [{"bird_name": "Mallard", "alpha": "Mallard"}])
+    write_jsonl(folder / STATE_CHECKLIST, STATE_CHECKLIST_ROWS)
     write_jsonl(
         folder / "families.jsonl",
         [
@@ -278,6 +315,11 @@ def reference_dir(tmp_path):
         [{"bird_name": "American Barn Owl", "alpha": "Owl, Barn", "family": "Barn-Owls"}],
     )
     write_jsonl(
-        folder / "aou.jsonl", [*AOU_ROWS, aou_row("American Barn Owl", "Owl, American Barn")]
+        folder / "aou.jsonl",
+        [
+            *AOU_ROWS,
+            aou_row("American Barn Owl", "Owl, American Barn"),
+        ],
     )
+    write_jsonl(folder / STATE_CHECKLIST, STATE_CHECKLIST_ROWS)
     return folder

@@ -123,3 +123,12 @@ def test_setup_names_no_variable_that_the_chosen_provider_ignores(tmp_path, buil
     environ = {"LOON_MODEL_BASE_URL": "http://localhost:11434/v1"}
     setup(tmp_path / ".env", ["1", ""], [""], said, environ)
     assert said[-1].startswith("Saved to ")
+
+
+def test_setup_names_only_the_provider_when_the_environment_switches_it(tmp_path, built):
+    said: list[str] = []
+    environ = {"LOON_MODEL_PROVIDER": "anthropic", "LOON_MODEL_BASE_URL": "http://x:11434/v1"}
+    setup(tmp_path / ".env", ["2", "gpt-5-mini", ""], ["sk-new"], said, environ)
+    assert said[-1] == (
+        "Your environment sets LOON_MODEL_PROVIDER, which wins over the saved choice."
+    )

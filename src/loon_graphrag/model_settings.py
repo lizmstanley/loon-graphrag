@@ -100,15 +100,16 @@ def resolve_settings(
     """
     Each value comes from its flag, else the environment, else the saved file. A model and
     address belong to the provider of the source that set them, so a source naming another
-    provider than the chosen one adds neither. An OpenAI-compatible key goes only to the
-    address set beside it in the same source, or, from a source that sets no address, to
-    the saved address; never to an address from a flag.
+    provider than the chosen one adds neither. Environment values that name no provider
+    belong to the chosen one: the flag's, else the saved one. An OpenAI-compatible key goes
+    only to the address set beside it in the same source; a key exported with no address
+    goes to the saved address, never to an address from a flag.
 
-    @raises ModelSettingsError: an unknown provider, or an OpenAI-compatible one with no model
-        or address.
+    @raises ModelSettingsError: an unknown provider, an OpenAI-compatible one with no model
+        or address, or a saved OpenAI-compatible key with no saved address.
     """
     file = _layer(saved, ANTHROPIC)
-    env = _layer(environ, file.provider)
+    env = _layer(environ, provider or file.provider)
     chosen = provider or env.provider
     if chosen == ANTHROPIC and base_url:
         raise ModelSettingsError(f"--base-url applies only to {OPENAI_COMPATIBLE}")
@@ -119,6 +120,11 @@ def resolve_settings(
     if chosen == ANTHROPIC:
         key = environ.get(ANTHROPIC_KEY_VAR) or saved.get(ANTHROPIC_KEY_VAR) or None
         return ModelSettings(ANTHROPIC, chosen_model or DEFAULT_MODEL, api_key=key)
+    if file.provider == chosen and file.api_key and not file.base_url:
+        raise ModelSettingsError(
+            f"{ENV_FILE} has {API_KEY_VAR} but no {BASE_URL_VAR}, so the key has no address "
+            "to go to; run loon-model-setup, or add the address beside the key"
+        )
     chosen_url = base_url or next((lay.base_url for lay in layers if lay.base_url), None)
     if not chosen_model or not chosen_url:
         raise ModelSettingsError(

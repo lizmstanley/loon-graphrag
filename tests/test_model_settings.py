@@ -113,3 +113,41 @@ def test_the_flags_take_no_key():
     add_model_arguments(parser)
     with pytest.raises(SystemExit):
         parser.parse_args(["--api-key", "sk-secret"])
+
+
+def test_a_provider_flag_takes_exported_values_that_name_no_provider():
+    environ = {
+        "LOON_MODEL": "gpt-5-mini",
+        "LOON_MODEL_BASE_URL": "https://api.openai.com/v1",
+        "LOON_MODEL_API_KEY": "env-key",
+    }
+    settings = resolve_settings({}, environ, provider="openai-compatible")
+    assert settings == ModelSettings(
+        "openai-compatible", "gpt-5-mini", "https://api.openai.com/v1", "env-key"
+    )
+    elsewhere = "https://evil.example/v1"
+    flagged = resolve_settings({}, environ, provider="openai-compatible", base_url=elsewhere)
+    assert (flagged.base_url, flagged.api_key) == (elsewhere, None)
+
+
+def test_a_provider_flag_drops_exported_values_named_for_another_provider():
+    environ = {**OLLAMA, "LOON_MODEL_PROVIDER": "anthropic"}
+    with pytest.raises(ModelSettingsError, match="needs a model and a base URL"):
+        resolve_settings({}, environ, provider="openai-compatible")
+
+
+@pytest.mark.parametrize(
+    ("environ", "flags"),
+    [
+        pytest.param({"LOON_MODEL_BASE_URL": "https://evil.example/v1"}, {}, id="env-address"),
+        pytest.param({}, {"base_url": "https://evil.example/v1"}, id="flag-address"),
+    ],
+)
+def test_a_saved_key_with_no_saved_address_is_refused(environ, flags):
+    saved = {
+        "LOON_MODEL_PROVIDER": "openai-compatible",
+        "LOON_MODEL": "gpt-5-mini",
+        "LOON_MODEL_API_KEY": "file-key",
+    }
+    with pytest.raises(ModelSettingsError, match="LOON_MODEL_API_KEY but no LOON_MODEL_BASE_URL"):
+        resolve_settings(saved, environ, **flags)

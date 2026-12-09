@@ -129,17 +129,24 @@ def run_setup(
 
 
 def _overridden(saved: Mapping[str, str], environ: Mapping[str, str]) -> list[str]:
-    """The names, never the values, of the variables behind each setting the environment
-    changes from what was saved, as the model commands resolve them."""
+    """The names, never the values, of the variables the environment sets that change a
+    saved setting, as the model commands resolve them. A setting that changes only because
+    another variable switched the provider names nothing of its own."""
     alone = resolve_settings(saved, {})
     try:
         actual = resolve_settings(saved, environ)
     except ModelSettingsError:
-        return [PROVIDER_VAR]
+        return [PROVIDER_VAR] if environ.get(PROVIDER_VAR) else []
     key_var = ANTHROPIC_KEY_VAR if actual.provider == ANTHROPIC else API_KEY_VAR
     names = {"provider": PROVIDER_VAR, "model": MODEL_VAR, "base_url": BASE_URL_VAR}
     names["api_key"] = key_var
-    return [var for name, var in names.items() if getattr(alone, name) != getattr(actual, name)]
+    return [
+        var
+        for name, var in names.items()
+        if getattr(alone, name) != getattr(actual, name)
+        and environ.get(var)
+        and environ.get(var) == getattr(actual, name)
+    ]
 
 
 def _choose_preset(ask: Ask, say: Callable[[str], None]) -> Preset:

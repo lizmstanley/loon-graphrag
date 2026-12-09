@@ -26,11 +26,9 @@ from loon_graphrag.model_settings import (
     MODEL_VAR,
     PROVIDER_VAR,
     ModelSettings,
-    ModelSettingsError,
     Provider,
     build_client,
     read_env_file,
-    resolve_settings,
 )
 
 MAX_TRIES = 3
@@ -120,33 +118,9 @@ def run_setup(
     write_env_file(env_path, updates)
     say(
         f"Saved to {env_path}, readable only by you. Every model command uses it; "
-        "--provider, --model, and --base-url override it for one run."
+        "--model overrides the model for one run."
     )
-    overridden = _overridden(read_env_file(env_path), environ)
-    if overridden:
-        say(f"Your environment sets {', '.join(overridden)}, which wins over the saved choice.")
     return settings
-
-
-def _overridden(saved: Mapping[str, str], environ: Mapping[str, str]) -> list[str]:
-    """The names, never the values, of the variables the environment sets that change a
-    saved setting, as the model commands resolve them. A setting that changes only because
-    another variable switched the provider names nothing of its own."""
-    alone = resolve_settings(saved, {})
-    try:
-        actual = resolve_settings(saved, environ)
-    except ModelSettingsError:
-        return [PROVIDER_VAR] if environ.get(PROVIDER_VAR) else []
-    key_var = ANTHROPIC_KEY_VAR if actual.provider == ANTHROPIC else API_KEY_VAR
-    names = {"provider": PROVIDER_VAR, "model": MODEL_VAR, "base_url": BASE_URL_VAR}
-    names["api_key"] = key_var
-    return [
-        var
-        for name, var in names.items()
-        if getattr(alone, name) != getattr(actual, name)
-        and environ.get(var)
-        and environ.get(var) == getattr(actual, name)
-    ]
 
 
 def _choose_preset(ask: Ask, say: Callable[[str], None]) -> Preset:
@@ -219,19 +193,19 @@ def _is_ok(text: str | None) -> bool:
 
 def _updates(settings: ModelSettings, typed_key: str | None) -> dict[str, str | None]:
     """
-    None removes a line. Claude keeps a saved key the user left blank; an OpenAI-compatible
-    service drops one, so a key for one service is never sent to another.
+    None removes a line. The address and key are written or removed together, so a saved key
+    always sits beside the address it was given for. Claude keeps a saved key the user left
+    blank.
     """
     updates: dict[str, str | None] = {
         PROVIDER_VAR: settings.provider,
         MODEL_VAR: settings.model,
         BASE_URL_VAR: settings.base_url,
+        API_KEY_VAR: None if settings.provider == ANTHROPIC else typed_key,
     }
-    if settings.provider == ANTHROPIC:
-        if typed_key is not None:
-            updates[ANTHROPIC_KEY_VAR] = typed_key
-        return updates
-    return {**updates, API_KEY_VAR: typed_key}
+    if settings.provider == ANTHROPIC and typed_key is not None:
+        updates[ANTHROPIC_KEY_VAR] = typed_key
+    return updates
 
 
 def write_env_file(path: Path, updates: Mapping[str, str | None]) -> None:

@@ -14,6 +14,7 @@ loon-extract = "loon_graphrag.extract:main"
 loon-fetch = "loon_graphrag.fetch:main"
 loon-graph = "loon_graphrag.graph:main"
 loon-index = "loon_graphrag.index:main"
+loon-mcp = "loon_graphrag.mcp_server:main"
 loon-search = "loon_graphrag.search:main"
 loon-search-score = "loon_graphrag.search_scores:main"
 loon-subjects = "loon_graphrag.subjects:main"
@@ -33,6 +34,10 @@ model = [
 ]
 graph = [
     "neo4j>=6.4.1",
+]
+mcp = [
+    "mcp>=2.3.0",
+    "pydantic>=2.14",
 ]
 
 [dependency-groups]

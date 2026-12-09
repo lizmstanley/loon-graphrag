@@ -90,14 +90,40 @@ class SearchResult:
         return format_citation(self)
 
 
-def format_citation(result: SearchResult) -> str:
+@dataclass(frozen=True)
+class Passage:
+    """One chunk's whole text, with the fields its citation needs."""
+
+    id: str
+    journal: str
+    year: int
+    volume: int
+    issue: int | None
+    pdf_page: int
+    printed_page: int | None
+    page_source: PageSource
+    section: Section
+    heading: str | None
+    text: str
+
+    @property
+    def citation(self) -> str:
+        return format_citation(self)
+
+
+def format_citation(result: SearchResult | Passage) -> str:
     """
     `*The Loon* Vol. 90, No. 4 (2018), p. 141`, in Markdown. A chunk with no printed
     page number cites its PDF page instead, and one with no known issue leaves it out.
     """
     page = f"p. {result.printed_page}" if result.printed_page else f"PDF p. {result.pdf_page}"
-    issue = "" if result.issue is None else f", No. {result.issue}"
-    return f"*{result.journal}* Vol. {result.volume}{issue} ({result.year}), {page}"
+    return cite(result.journal, result.volume, result.issue, result.year, page)
+
+
+def cite(journal: str, volume: int, issue: int | None, year: int, pages: str) -> str:
+    """@param pages: as printed after the year, such as `p. 141` or `pp. 45-46`."""
+    number = "" if issue is None else f", No. {issue}"
+    return f"*{journal}* Vol. {volume}{number} ({year}), {pages}"
 
 
 def search_body(
@@ -147,21 +173,27 @@ def _filter_clauses(filters: SearchFilters) -> list[dict[str, Any]]:
 
 
 def result_from_hit(hit: dict[str, Any]) -> SearchResult:
-    source = hit["_source"]
     return SearchResult(
-        id=hit["_id"],
-        journal=source["journal"],
-        year=source["year"],
-        volume=source["volume"],
-        issue=source["issue"],
-        pdf_page=source["pdf_page"],
-        printed_page=source["printed_page"],
-        page_source=PageSource(source["page_source"]),
-        section=Section(source["section"]),
-        heading=source["heading"],
+        **_cited_fields(hit),
         passage=FRAGMENT_SEPARATOR.join(hit["highlight"]["text"]),
         score=hit["_score"],
     )
+
+
+def _cited_fields(hit: dict[str, Any]) -> dict[str, Any]:
+    source = hit["_source"]
+    return {
+        "id": hit["_id"],
+        "journal": source["journal"],
+        "year": source["year"],
+        "volume": source["volume"],
+        "issue": source["issue"],
+        "pdf_page": source["pdf_page"],
+        "printed_page": source["printed_page"],
+        "page_source": PageSource(source["page_source"]),
+        "section": Section(source["section"]),
+        "heading": source["heading"],
+    }
 
 
 def check_input(query: str, filters: SearchFilters, size: int) -> None:
@@ -204,6 +236,46 @@ def search(
         search_pipeline=search_pipeline_name(alias),
     )
     return [result_from_hit(hit) for hit in response["hits"]["hits"]]
+
+
+def page_passages(
+    client: OpenSearch,
+    volume: int,
+    page: int,
+    issue: int | None = None,
+    *,
+    alias: str = DEFAULT_ALIAS,
+) -> list[Passage]:
+    """
+    @param issue: only this issue's page, for a volume that numbers pages per issue.
+    @returns every chunk whose printed page is `page` in `volume`, in reading order.
+    """
+    filters = [{"term": {"volume": volume}}, {"term": {"printed_page": page}}]
+    if issue is not None:
+        filters.append({"term": {"issue": issue}})
+    query = {"bool": {"filter": filters}}
+    return sorted(_passages(client, alias, query), key=_reading_order)
+
+
+def passage(client: OpenSearch, chunk_id: str, *, alias: str = DEFAULT_ALIAS) -> Passage | None:
+    """@returns the chunk with this ID, or None when the index has none."""
+    found = _passages(client, alias, {"ids": {"values": [chunk_id]}})
+    return found[0] if found else None
+
+
+def _passages(client: OpenSearch, alias: str, query: dict[str, Any]) -> list[Passage]:
+    body = {"size": MAX_SIZE, "_source": [*RESULT_FIELDS, "text"], "query": query}
+    return [passage_from_hit(hit) for hit in client.search(index=alias, body=body)["hits"]["hits"]]
+
+
+def passage_from_hit(hit: dict[str, Any]) -> Passage:
+    return Passage(**_cited_fields(hit), text=hit["_source"]["text"])
+
+
+def _reading_order(found: Passage) -> tuple[int, str, int]:
+    """A chunk ID ends in its position on the PDF page: `2018-4-p12-3`."""
+    prefix, _, position = found.id.rpartition("-")
+    return found.pdf_page, prefix, int(position)
 
 
 def format_result(rank: int, result: SearchResult) -> str:

@@ -1,18 +1,19 @@
 import json
-from collections import deque
 
 import pytest
-from conftest import chunk_row, write_jsonl
+from conftest import FakeModelClient, chunk_row, write_jsonl
 
 from loon_graphrag.articles import Article, ChunkText, group_articles
 from loon_graphrag.issue import Issue
-from loon_graphrag.model_client import ModelReply, ModelRequest, Usage, cost
-from loon_graphrag.subjects import (
+from loon_graphrag.model_client import Usage, cost
+from loon_graphrag.model_replies import (
     CORRECTION,
     MAX_ATTEMPTS,
-    HeldOutExampleError,
     InvalidReplyError,
     NoValidReplyError,
+)
+from loon_graphrag.subjects import (
+    HeldOutExampleError,
     RecordKind,
     Subject,
     SubjectFinder,
@@ -25,23 +26,6 @@ from loon_graphrag.subjects import (
 )
 
 ISSUE = Issue(2018, 4)
-
-
-class FakeModelClient:
-    """Returns scripted replies in order and records each request."""
-
-    def __init__(self, *texts, model="fake-model"):
-        self.replies = deque(texts)
-        self.requests: list[ModelRequest] = []
-        self._model = model
-
-    @property
-    def model(self):
-        return self._model
-
-    def complete(self, request):
-        self.requests.append(request)
-        return ModelReply(self.replies.popleft(), Usage(100, 10))
 
 
 def article(candidates=("Merlin", "Mallard"), heading="A Merlin Nest"):

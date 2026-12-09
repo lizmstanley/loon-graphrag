@@ -505,6 +505,20 @@ An index entry belongs to the article whose pages hold its first page, the one t
 
 It prints precision, recall, and F1 on the held-out years, which is the reported score, then the tuning years, all years, the held-out years without the Records Committee proceedings, and the held-out years of each journal and each decade. The tuning years are the ones in `tag_settings.json`. Then it lists the species most often missed or extra, and the articles with the most disagreements. It also counts index entries on pages no article covers, articles with no index entry, failed articles, and index names that resolve to no single species.
 
+Last, it checks each subject labeled `first_state_record` or `rare_record` against the [state checklist](#state-checklist): a rare bird should be one the checklist ranks Casual or Accidental. It lists the species that aren't, with their status, a letter, `removed`, or `not listed`. The status rests on records from 2014 to 2023, so subjects from those years are listed apart from earlier and later ones. A status measures the bird now: Barrow's Goldeneye is Regular today but was a rare record for decades. Spuhs, slashes, hybrids, and forms aren't checklist species, so they're left out.
+
+## State checklist
+
+The MOU Records Committee's annotated checklist of Minnesota birds is public on moumn.org as a PDF. `loon-checklist` reads its text layer with `pdftotext` (from poppler-utils) and writes `data/reference/state_checklist.jsonl`:
+
+```sh
+uv run loon-checklist "data/reference/MOURC Checklist.pdf"   # or --reference <folder>
+```
+
+Each line holds one species: `name` and `sci_name` as printed, `status` (`R` Regular, `C` Casual, `A` Accidental, `E` Extirpated, `X` Extinct), `evidence` (`S` for sight records only, `O` for uncertain origin, or null), `breeding` (at least one confirmed breeding record), `breeding_note` (`I` when a breeding bird was injured, `H` when one of the pair was, or may have been, another species, or null), and the `annotation`. The October 2024 edition lists 452 species, and the command fails when the count it parses differs from the count the introduction states. Species removed from the checklist (Appendix A) follow with a null `status`. Appendix B's first records are left out.
+
+Checklist names resolve like any other [name](#names). `loon-graph` puts the status on each listed `Taxon`. `loon-tag-score` lists tagged species not on the state list, which are likely OCR slips or misidentified birds, with removed species apart. `loon-subjects-score` checks first state and rare records against the status.
+
 ## Build the graph
 
 `loon-graph` loads the reference data into Neo4j Community Edition: taxa and their names, families, counties and regions, issues, printed pages, articles, seasonal reports, and the species index's mentions of each name on each page and in each article. [The graph seed design](docs/design/graph-seed-and-eval.md) has the model. Chunks aren't in the graph yet.
@@ -524,6 +538,7 @@ The command logs:
 
 - reference rows it left out, by reason: `species_pages` rows with year 0, duplicate rows, and blank names; an `article_index` row whose first page is past its volume's last page; a seasonal report starting on page 0; an issue that starts on the same page as the next one;
 - every index name that doesn't resolve to one taxon, with its row count: group headings such as "Duck", splits with no single Minnesota species such as "Traill's Flycatcher", and unresolved names;
+- every state checklist name that doesn't resolve to one taxon;
 - the node count per label and relationship count per type.
 
 ### Names
@@ -543,7 +558,7 @@ Search synonym rules come from the same file. Names of one bird share a rule: re
 
 | Node | Key | From |
 |---|---|---|
-| `Taxon` | `name` | each `aou.jsonl` row, with `sci_name`, `category` (`species`, `spuh`, `slash`, `hybrid`, `form`), `sort_order` |
+| `Taxon` | `name` | each `aou.jsonl` row, with `sci_name`, `category` (`species`, `spuh`, `slash`, `hybrid`, `form`), `sort_order`; a species on the state checklist adds `state_status`, `state_evidence`, `state_breeding`, `state_breeding_note`, and `state_annotation` |
 | `TaxonName` | `name` as written | `aou.jsonl` names, differing `clements_name`s, the curated file, and every name the indexes use, with `normalized` and `kind` (`current`, `clements`, `historical`, the curated kinds, `group`, or `unresolved`) |
 | `Family` | `sci_name` | `aou.jsonl`, with `name`, `order`, and `journal_labels` from `families.jsonl` |
 | `County`, `Region` | `name`, `region_id` | `counties.jsonl`; regions such as `region:Northeast`, `half:North`, `subregion:NC` |
@@ -559,6 +574,13 @@ Every page indexed under any name of Eurasian Wigeon, including "European Wigeon
 ```cypher
 MATCH (:Taxon {name: "Eurasian Wigeon"})<-[:REFERS_TO]-(n:TaxonName)<-[:MENTIONS]-(p:Page)
 RETURN n.name, p.page_id ORDER BY p.year, p.page
+```
+
+The accidental species with articles in the journal, most articles first:
+
+```cypher
+MATCH (t:Taxon {state_status: "A"})<-[:REFERS_TO]-(:TaxonName)<-[:MENTIONS]-(a:Article)
+RETURN t.name, count(DISTINCT a) AS articles ORDER BY articles DESC
 ```
 
 The integration tests load a small seed into the Neo4j at `NEO4J_TEST_URL` and skip when it is unset. They delete every node there first, so point it at a server whose graph you can lose, or rerun `loon-graph` after.

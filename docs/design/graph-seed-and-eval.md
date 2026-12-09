@@ -28,6 +28,7 @@ Counts come from the JSON Lines files under `data/reference/`, measured on 2026-
 | `clements` | 11,017 | Clements world checklist, same columns minus order. |
 | `families` | 69 | The journal's family labels mapped to checklist families. |
 | `counties` | 87 | County, region, half (North/South), subregion, number. |
+| `state_checklist` | 463 | The MOU Records Committee's annotated checklist of Minnesota birds, October 2024 edition: name, scientific name, status (`R`, `C`, `A`, `E`, `X`), evidence subscript (`S`, `O`), breeding asterisk and its superscript (`I`, `H`), annotation. 452 listed species and 11 removed ones (Appendix A), parsed by `loon-checklist`. |
 
 A few things the data shows that aren't obvious:
 
@@ -43,7 +44,7 @@ A few things the data shows that aren't obvious:
 
 | Label | Key | Source | Other properties | Count |
 | --- | --- | --- | --- | ---: |
-| `Taxon` | `name` (current AOS English name) | `aou` | `sci_name`, `category` (species, spuh, slash, hybrid, form), `sort_order` (checklist order) | 2,304 |
+| `Taxon` | `name` (current AOS English name) | `aou`, `state_checklist` | `sci_name`, `category` (species, spuh, slash, hybrid, form), `sort_order` (checklist order); for the 452 state species, `state_status`, `state_evidence`, `state_breeding`, `state_breeding_note`, `state_annotation` | 2,304 |
 | `TaxonName` | `name` (as written) | `aou`, `aou.clements_name`, the index files, a curated synonym file | `normalized`, `kind` (current, clements, historical, renamed, split, lumped, misspelling, group, unresolved) | 2,487 |
 | `Family` | `sci_name` (`aou.scifamily`) | `aou`, `families` joined on `family` | `name`, `order`, `journal_labels` | 131 |
 | `County` | `name` | `counties` | `number` | 87 |
@@ -60,6 +61,7 @@ Why these nodes:
 - `Taxon` stands in for a Species node. `aou` has 2,212 species plus 92 rows that aren't species: 55 with species `sp.` (genus-level birds like "Empidonax flycatcher" and named forms like "Redpoll (Hoary)"), 36 hybrids, and one slash ("Tropical/Couch's Kingbird"). The journal index points at eight of these, so they need nodes, and `category` says which kind each is.
 - `Taxon` keys on the English name. The AOS name is unique across all 2,304 rows and it's what every reference file joins on. The scientific name is unique for the 2,212 species but repeats across forms (four Red-tailed Hawk forms all read `Buteo sp.`). Both change when the checklist does, and since the graph is rebuilt from the seed, a stable key across checklist editions buys nothing.
 - The Clements world list gets no nodes of its own. 8,828 of its 11,017 names appear nowhere in `aou`, so they'd be birds that can't appear in Minnesota. A Clements name that `aou.clements_name` points at and that differs from the AOS name becomes a `TaxonName`. There are 50 of those ("Common Moorhen" to "Eurasian Moorhen"). Three of them ("American Herring Gull", "Cory's Shearwater", "Redpoll (Common)") are also AOS names for another row, so they resolve to their own taxon by exact match. Four more ("Antillean Palm Swift", "Blue Rock-Thrush", "Common Wood-Pigeon", "Rufous-tailed Rock-Thrush") differ from an AOS name only in a hyphen, so they resolve by normalized match with `kind` current. The other 43 get `kind` clements.
+- A species' Minnesota status is a set of `Taxon` properties, not a node, since each species has one status and a query filters on it. The checklist's names resolve like any other name; all 452 resolve, "Herring Gull" to American Herring Gull and "Warbling Vireo" to Eastern Warbling-Vireo among them. Removed species (Appendix A) get no properties.
 - Order is a property of `Family`, since 31 orders don't need a hop of their own.
 - `Region` covers three schemes. `counties` assigns each county a region (4), a half (2), and a subregion (9). One label with a `scheme` property keeps them together.
 - `SeasonalReport` is added, since seasonal reports are the journal's biggest recurring section. Its keys are the (year, season) pairs in `seasonal_report_pages`.

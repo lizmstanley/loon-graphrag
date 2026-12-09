@@ -18,7 +18,15 @@ from loon_graphrag import jsonl
 from loon_graphrag.issue import FIRST_VOLUME_YEAR, journal_name, volume_number
 from loon_graphrag.jsonl import JsonlFieldError, Row, read_rows
 from loon_graphrag.sections import SEASONAL_REPORT_PAGES
-from loon_graphrag.species_names import AOU, NameDictionary, NameKind, load_names, normalize
+from loon_graphrag.species_names import (
+    AOU,
+    NameDictionary,
+    NameKind,
+    load_names,
+    normalize,
+    taxon_category,
+)
+from loon_graphrag.state_checklist import StateList, load_state_list
 from loon_graphrag.synonyms import ChangeKind, CuratedName, curated_names
 
 if TYPE_CHECKING:
@@ -66,8 +74,13 @@ AMBIGUOUS_SPLIT = "split with no single Minnesota species"
 
 _SLUG_DROP = re.compile(r"['’]")
 _SLUG_SEPARATOR = re.compile(r"[^a-z0-9]+")
-_HYBRID = re.compile(r" x ", re.IGNORECASE)
-_SPUH = "sp."
+STATE_PROPERTIES = (
+    "state_status",
+    "state_evidence",
+    "state_breeding",
+    "state_breeding_note",
+    "state_annotation",
+)
 
 
 @dataclass(frozen=True)
@@ -155,14 +168,18 @@ def build_seed(reference_dir: Path) -> Seed:
     @raises JsonlFieldError: a reference row lacks a field or holds the wrong type.
     @raises CuratedNameError: the curated names file is malformed.
     @raises DuplicateKeyError: two rows give one node the same key.
+    @raises DuplicateTaxonError: two state checklist species resolve to one taxon.
     """
     dictionary = load_names(reference_dir)
+    state = load_state_list(reference_dir, dictionary)
     curated = curated_names()
     aou = _aou_rows(reference_dir / AOU)
     tally = _Tally()
+    for name in state.unresolved:
+        tally.skipped[f"state_checklist: {name!r} resolves to no single taxon"] += 1
     volumes = _volumes(reference_dir / ISSUE_PAGES, tally)
     parts = [
-        _taxa(aou, reference_dir / FAMILIES),
+        _taxa(aou, reference_dir / FAMILIES, state),
         _places(reference_dir / COUNTIES),
         _issues(volumes),
         _articles(reference_dir / ARTICLE_INDEX, volumes, tally),
@@ -194,7 +211,7 @@ def _aou_rows(path: Path) -> dict[str, Row]:
     return rows
 
 
-def _taxa(aou: Mapping[str, Row], families_path: Path) -> _Part:
+def _taxa(aou: Mapping[str, Row], families_path: Path, state: StateList) -> _Part:
     labels: dict[str, list[str]] = {}
     for line, row in read_rows(families_path):
         family = jsonl.field(families_path, line, row, "family", str)
@@ -205,8 +222,9 @@ def _taxa(aou: Mapping[str, Row], families_path: Path) -> _Part:
         {
             "name": name,
             "sci_name": f"{row['genus']} {row['scispecies']}",
-            "category": _category(name, row["scispecies"]),
+            "category": taxon_category(name, row["scispecies"]),
             "sort_order": row["rec_id"],
+            **_state_properties(state, name),
         }
         for name, row in aou.items()
     )
@@ -226,14 +244,13 @@ def _taxa(aou: Mapping[str, Row], families_path: Path) -> _Part:
     )
 
 
-def _category(name: str, scispecies: str) -> str:
-    if "/" in name:
-        return "slash"
-    if _HYBRID.search(name):
-        return "hybrid"
-    if scispecies == _SPUH:
-        return "form" if "(" in name else "spuh"
-    return "species"
+def _state_properties(state: StateList, taxon: str) -> Row:
+    """A taxon off the list gets nulls, so a rerun without --rebuild clears an old status."""
+    entry = state.listed.get(taxon)
+    if entry is None:
+        return dict.fromkeys(STATE_PROPERTIES)
+    values = (entry.status, entry.evidence, entry.breeding, entry.breeding_note, entry.annotation)
+    return dict(zip(STATE_PROPERTIES, values, strict=True))
 
 
 def _places(path: Path) -> _Part:

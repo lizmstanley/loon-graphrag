@@ -7,6 +7,7 @@ from conftest import chunk_row, write_jsonl
 
 from loon_graphrag.issue import Issue
 from loon_graphrag.species_names import load_names
+from loon_graphrag.state_checklist import StateList, load_state_list
 from loon_graphrag.tag_scores import (
     SPECIES_PAGES,
     Predictions,
@@ -15,6 +16,7 @@ from loon_graphrag.tag_scores import (
     TuningStartError,
     aligned,
     load_truth,
+    off_state_list,
     page_offsets,
     predict,
     read_tags,
@@ -139,6 +141,7 @@ def chunk(year, page, position):
     )
 
 
+STATE = StateList(listed={}, removed={}, unresolved=(), aou_species=frozenset())
 START = TagSettings(
     threshold=0.5,
     positions={position: 1.0 for position in Position},
@@ -185,10 +188,27 @@ def test_tune_rejects_starting_settings_that_drop_a_name_kind():
         tune([chunk(1984, 10, Position.BODY)], truth_of(set()), start)
 
 
+def test_off_state_list_counts_tags_for_species_the_state_list_lacks(reference_dir):
+    state = load_state_list(reference_dir, load_names(reference_dir))
+    tagged = {
+        (36, 10, "Merlin"),
+        (36, 10, "Wood Duck"),
+        (36, 11, "Wood Duck"),
+        (36, 11, "Long-tailed Duck"),
+        (36, 12, "Redpoll (Hoary)"),
+        (36, 12, "Quiscalus grackle"),
+    }
+    assert off_state_list(tagged, state, top=5)[1:] == [
+        "Tagged species not on the state list: 1 species, 2 page tags; most tagged: Wood Duck (2)",
+        "Tagged species removed from the state list: Long-tailed Duck (1)",
+        "State checklist names that resolve to no single species: Carbonated Warbler.",
+    ]
+
+
 def test_report_scores_each_split_and_names_the_offsets():
     tagged = predictions({(36, 10, "Merlin"), (36, 11, "Mallard")}, {(36, 10), (36, 11)})
     truth = truth_of({(36, 10, "Merlin"), (36, 11, "Wood Duck")})
-    lines = report(truth, tagged, START, top=5)
+    lines = report(truth, tagged, START, STATE, top=5)
     rows = {line.split()[0]: line.split() for line in lines[1:] if line and line[0] != " "}
     assert rows["held-out"][3:6] == ["0.500", "0.500", "0.500"]
     assert "1964-1" in rows
@@ -208,7 +228,7 @@ def test_report_splits_held_out_years_by_journal_and_decade():
         index_pages=0,
     )
     truth = truth_of({(8, 10, "Merlin"), (29, 10, "Merlin"), (36, 10, "Merlin")})
-    lines = report(truth, tagged, START, top=5)
+    lines = report(truth, tagged, START, STATE, top=5)
     rows = {line[:16].strip(): line[16:].split() for line in lines[1 : lines.index("")]}
     # pages, species P, R, F1, tp, fp, fn
     assert rows["held-out Flicker"][:7] == ["2", "0.500", "0.500", "0.500", "1", "1", "1"]
@@ -276,7 +296,7 @@ def test_year_chunks_score_by_issue_with_unknown_issues_grouped_per_year(tmp_pat
     out = tmp_path / "tags"
     list(tag_folder(chunk_dir, out, load_names(reference_dir), START))
     read = read_tags(out)
-    lines = report(truth_of({(36, 7, "Merlin"), (36, 1, "Mallard")}), read, START, top=5)
+    lines = report(truth_of({(36, 7, "Merlin"), (36, 1, "Mallard")}), read, START, STATE, top=5)
     labels = [line[:16].strip() for line in lines[1:]]
     assert read.pages == {(36, 7): ISSUE, (36, 1): Issue(1964)}
     assert {"1964 no issue", "1964-1"} <= set(labels)

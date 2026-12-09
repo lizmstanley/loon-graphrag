@@ -2,7 +2,9 @@ from collections import Counter
 
 from conftest import write_jsonl
 
+from loon_graphrag.issue import FIRST_VOLUME_YEAR
 from loon_graphrag.species_names import load_names
+from loon_graphrag.state_checklist import load_state_list
 from loon_graphrag.subject_scores import (
     ARTICLE_INDEX,
     IndexEntry,
@@ -11,7 +13,12 @@ from loon_graphrag.subject_scores import (
     load_index,
     read_records,
     report,
+    state_checks,
 )
+from loon_graphrag.subjects import RecordKind
+
+FIRST = RecordKind.FIRST_STATE_RECORD
+RARE = RecordKind.RARE_RECORD
 
 
 def index_row(species, vol, page1, headline="A Note", page2=""):
@@ -44,8 +51,10 @@ def test_load_index_resolves_names_and_counts_the_rest(reference_dir):
     assert truth.unresolved == Counter({"Traill's Flycatcher": 1, "Carbonated Warbler": 1})
 
 
-def record(first, last, *subjects, volume=90, heading="Note", is_failed=False):
-    return SubjectRecord(volume, first, last, heading, frozenset(subjects), is_failed)
+def record(first, last, *subjects, volume=90, heading="Note", is_failed=False, claims=()):
+    year = volume + FIRST_VOLUME_YEAR - 1
+    subjects = frozenset(subjects)
+    return SubjectRecord(year, volume, first, last, heading, subjects, is_failed, frozenset(claims))
 
 
 def test_an_index_entry_scores_on_the_latest_record_that_holds_its_page():
@@ -102,20 +111,54 @@ def test_report_scores_held_out_years_apart_from_tuning_years():
 
 
 def test_read_records_marks_failed_articles(tmp_path):
-    base = {"volume": 90, "first_page": 141, "last_page": 141, "heading": "A"}
+    base = {"year": 2018, "volume": 90, "first_page": 141, "last_page": 141, "heading": "A"}
+    kinds = ["first_state_record", "nesting", "rare_record"]
     write_jsonl(
         tmp_path / "2018-4.jsonl",
         [
-            {**base, "status": "answered", "subjects": [{"species": "Merlin"}]},
+            {
+                **base,
+                "status": "answered",
+                "subjects": [
+                    {"species": "Merlin", "record_kinds": kinds},
+                    {"species": "Mallard", "record_kinds": ["nesting"]},
+                ],
+            },
             {**base, "status": "no_candidates", "subjects": []},
             {**base, "status": "failed", "subjects": []},
         ],
     )
     records = read_records(tmp_path)
     assert [(r.subjects, r.is_failed) for r in records] == [
-        (frozenset({"Merlin"}), False),
+        (frozenset({"Merlin", "Mallard"}), False),
         (frozenset(), False),
         (frozenset(), True),
+    ]
+    assert records[0].rarity_claims == {("Merlin", FIRST), ("Merlin", RARE)}
+    assert records[0].year == 2018
+
+
+def test_state_checks_list_claims_off_the_rare_statuses_by_period(reference_dir):
+    # Volume 86 is 2014, the first base period year; 85 is 2013 and 96 is 2024.
+    records = [
+        record(1, 1, volume=86, claims=[("Merlin", FIRST), ("Snow Goose", FIRST)]),
+        record(2, 2, volume=86, claims=[("American Herring Gull", RARE), ("Wood Duck", RARE)]),
+        record(3, 3, volume=86, claims=[("Long-tailed Duck", RARE), ("Quiscalus grackle", RARE)]),
+        record(4, 4, volume=85, claims=[("Merlin", RARE), ("Snow Goose", RARE)]),
+        record(5, 5, volume=96, claims=[("Snow Goose", FIRST)]),
+    ]
+    state = load_state_list(reference_dir, load_names(reference_dir))
+    assert state_checks(records, state, top=5)[1:] == [
+        "Rare and first state record subjects whose species is not Casual or Accidental:",
+        "  base period, 2014 to 2023: 3 of 5 claims",
+        "    first_state_record: Merlin (R) 1",
+        "    rare_record: Long-tailed Duck (removed) 1, Wood Duck (not listed) 1",
+        "  before the base period, to 2013: 1 of 2 claims",
+        "    first_state_record: none",
+        "    rare_record: Merlin (R) 1",
+        "  after the base period, from 2024: 0 of 1 claims",
+        "    first_state_record: none",
+        "    rare_record: none",
     ]
 
 

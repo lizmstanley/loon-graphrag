@@ -35,7 +35,7 @@ def field[T](path: Path, line: int, row: Row, name: str, kind: type[T]) -> T:
     @raises JsonlFieldError: the field is missing or of another type.
     """
     value = row.get(name)
-    if not isinstance(value, kind) or isinstance(value, bool):
+    if not isinstance(value, kind) or (isinstance(value, bool) and kind is not bool):
         raise JsonlFieldError(path, line, name)
     return value
 

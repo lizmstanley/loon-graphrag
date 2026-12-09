@@ -113,7 +113,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <p class="sub">Hybrid search and a knowledge graph over the journal of the Minnesota Ornithologists’ Union</p>
 <p class="by">Liz Stanley</p>
 <p class="disclaimer">An independent project, not affiliated with or endorsed by the Minnesota Ornithologists’ Union.</p>
-<aside>Introduce myself: software engineer, birder. This is a personal project to make the journal archive searchable. Extraction, search, and species tags cover every public year; the article subject scores are still from five sample issues.</aside>
+<aside>Introduce myself: software engineer, birder. This is a personal project to make the journal archive searchable. Extraction, search, species tags, and article subjects cover every public year. Search, species tags, and article subjects are each scored against the MOU’s species index.</aside>
 </section>
 
 <section data-n="2" id="journal">
@@ -174,7 +174,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <div class="step plan"><p>Graph (from the index) and questions (planned)</p></div>
 </div>
 <p class="lead">Each step is its own command with files in between, so any step can be rerun on its own. Search and species tagging both read the page text.</p>
-<aside>Solid boxes are built. Extraction, indexing, and tagging have run on every public year, 1929 to 2024; article subjects only on five sample issues: 1936, 1957, 1964, 1984 and 2018. Dashed is partly built: the graph is loaded from the species index, and links from the text and the question server are planned.</aside>
+<aside>Solid boxes are built. Extraction, indexing, tagging, and article subjects have run on every public year, 1929 to 2024. Dashed is partly built: the graph is loaded from the species index, and links from the text and the question server are planned.</aside>
 </section>
 
 <section data-n="6" id="extract" class="alt">
@@ -281,7 +281,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <ul class="pts">
 <li>An AI model reads each article and picks its subject species from the species tagged in it</li>
 <li>It also labels the record: first state record, nesting, high count, unusual date</li>
-<li>It finds 93% of the index’s subjects, and 91% of its picks match, mostly on tuning years so far</li>
+<li>On held-out years, 87% of its picks match the index; it finds 82% of the index’s subjects outside the Records Committee lists</li>
 </ul>
 <div class="bars">
 <p class="small">“Minnesota’s First Lesser Black-backed Gull: October Birding, Part II” (1984)</p>
@@ -289,7 +289,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <div class="barrow"><p class="lbl">Now</p><div class="bar" style="width:20px;background:#F5C842"></div><p class="val accent">1</p></div>
 <div class="barrow"><p class="lbl">Index lists</p><div class="bar" style="width:20px;background:#5FC9D6"></div><p class="val teal">1</p></div>
 </div>
-<aside>The first version picked 55 subject species for this 1984 article, because it covers more than the gull, while the index lists only the gull. That one article caused most of the wrong picks. The fix ties subjects to each article’s headline and splits notes printed under one heading. Now precision is 0.91 and recall 0.93 over 26 indexed articles in the sample issues. Only 2 of those are in held-out years, so the held-out score needs more years before it means much.</aside>
+<aside>The first version picked 55 subject species for this 1984 article, because it covers more than the gull, while the index lists only the gull. That one article caused most of the wrong picks. The fix ties subjects to each article’s headline and splits notes printed under one heading. Over every public year, 1,570 indexed article start pages are in held-out years: precision 0.87, recall 0.67, F1 0.76. Most of the missed species are in the Records Committee proceedings, where the index lists every species voted on. Without them, recall is 0.82 and F1 0.84. A full run with no cache costs $3.93 with Claude Haiku and took about seven and a half hours.</aside>
 </section>
 
 <section data-n="13" id="graph">
@@ -431,8 +431,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <section data-n="20" id="next">
 <h2 class="title">What’s Next</h2>
 <ul class="pts">
-<li>Article subjects for every public year; extraction, search, and tags already cover them</li>
-<li>Score search against the index <span class="teal">(in progress)</span></li>
+<li>Improve search on year and season questions: a headline finds its article in the top 10 three times in four, but a species and year almost never does</li>
 <li>Link the graph to the text: species tags, article subjects, counties</li>
 <li>Build the question-answering server</li>
 </ul>

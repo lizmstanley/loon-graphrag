@@ -19,7 +19,9 @@ For the full write-up, see [Making 95 years of The Loon searchable](https://lizs
 | `loon-tag-score --tune` | 17 min | |
 | `loon-tag` | 9 min | |
 | `loon-tag-score` | 4 min | |
-| `loon-subjects` | not run | no API key on the machine that ran it |
+| `loon-subjects` | 7 h 35 min | 6,539 model requests, one at a time, 3 of them retries; 1,037 replies came from the cache |
+| `loon-subjects-score` | 1 s | |
+| `loon-search-score --label baseline` | 1 min | 929 questions, embeddings on the CPU |
 
 Every PDF extracted, and none failed. Some extracted with gaps:
 
@@ -42,7 +44,37 @@ $ uv run loon-search "Lesser Black-backed Gull first state record" --size 3
 
 The 1984 article on the first state record, which topped this search over the five sample issues, is no longer in the top three over the full archive. With `--size 10` it ranks 8th. The OCR slips in the headings ("BlACK", "KITnWAKE") are in the journal's text layer.
 
-`loon-search-score` scores search against the pages the species index names (see [Score search](#score-search)). It hasn't been run on the full archive yet.
+`loon-search-score` scores search against the pages the species index names (see [Score search](#score-search)). The baseline run, saved as `baseline`, asks 929 questions from the full archive: up to 20 per kind and decade, seed 12. Before sampling, 10,583 questions were left out because no chunk cites one of their pages: 151 article, 6,999 species-year, 626 historical-name, 26 seasonal-report, and 2,781 species-season. It took under a minute.
+
+| Questions | Count | hit@1 | hit@10 | recall@10 | MRR@10 |
+|---|---:|---:|---:|---:|---:|
+| All | 929 | 0.080 | 0.187 | 0.124 | 0.108 |
+| Held-out years | 748 | 0.087 | 0.195 | 0.127 | 0.116 |
+| Tuning years | 181 | 0.050 | 0.155 | 0.110 | 0.074 |
+| *The Flicker* | 306 | 0.078 | 0.167 | 0.139 | 0.102 |
+| *The Loon* | 623 | 0.080 | 0.197 | 0.116 | 0.111 |
+
+By kind and journal:
+
+| Kind | Journal | Count | hit@1 | hit@10 | recall@10 | MRR@10 |
+|---|---|---:|---:|---:|---:|---:|
+| `article` | both | 160 | 0.425 | 0.756 | 0.648 | 0.524 |
+| | *The Flicker* | 68 | 0.353 | 0.647 | 0.563 | 0.432 |
+| | *The Loon* | 92 | 0.478 | 0.837 | 0.711 | 0.592 |
+| `species-year` | both | 204 | 0.015 | 0.088 | 0.023 | 0.033 |
+| | *The Flicker* | 66 | 0.000 | 0.015 | 0.015 | 0.002 |
+| | *The Loon* | 138 | 0.022 | 0.123 | 0.027 | 0.049 |
+| `historical-name` | both | 200 | 0.015 | 0.070 | 0.013 | 0.024 |
+| | *The Flicker* | 68 | 0.000 | 0.015 | 0.007 | 0.005 |
+| | *The Loon* | 132 | 0.023 | 0.098 | 0.016 | 0.034 |
+| `seasonal-report` | both | 165 | 0.000 | 0.115 | 0.011 | 0.024 |
+| | *The Flicker* | 40 | 0.000 | 0.075 | 0.021 | 0.014 |
+| | *The Loon* | 125 | 0.000 | 0.128 | 0.008 | 0.027 |
+| `species-season` | both | 200 | 0.000 | 0.010 | 0.010 | 0.004 |
+| | *The Flicker* | 64 | 0.000 | 0.031 | 0.031 | 0.013 |
+| | *The Loon* | 136 | 0.000 | 0.000 | 0.000 | 0.000 |
+
+Article headlines find their article: three in four land in the top 10. Every other kind names a year or a season, and search doesn't read the year in a query as a date. "Summer 1936 seasonal report" returns no 1936 page in its top 10: they come from volumes printed between 1949 and 2002, ranked by the words alone. Of 8,923 pages returned, 207 were relevant: 196 of 7,810 with a header page, 11 of 640 with an inferred page, and none of 473 with no printed page.
 
 ### Answers
 
@@ -102,9 +134,35 @@ The five sample issues scored 0.944 held out, but that was mostly 2018, whose te
 
 ### Article subjects
 
-Not run on the full archive: the machine that ran it had no Anthropic API key. `loon-subjects --dry-run` finds 10,067 articles and notes, 7,573 of them with candidates to send, about 29.8 million characters. That's 82 times what the five sample issues sent. At the sample run's token count, it would cost about $3.60 with `claude-haiku-5-5`. That's an estimate, not a measured cost.
+`loon-subjects` found 10,067 articles and notes in the full archive and sent the 7,573 with candidate species to `claude-haiku-5-5`. Every one got a valid reply. With no cache that's 21,028,047 input and 3,649,297 output tokens, $3.93, about a cent per issue. The run paid $3.38, since some replies were cached from earlier runs. It took 7 h 35 min, one request at a time.
 
-On the five sample issues, over the 26 articles the index covers, precision was 0.913, recall 0.933, and F1 0.923. 24 of them are in tuning years and only 2 are held out, which is too few for a held-out score. The sample run sent 80 articles, for 233,785 input and 40,819 output tokens, about $0.04.
+`loon-subjects-score` scores the 1,980 article start pages the index has an entry for. Notes that start on one page are scored together, so a count here is start pages, not articles:
+
+| Start pages | Count | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|
+| Held-out years | 1,570 | 0.873 | 0.674 | 0.760 |
+| Tuning years | 410 | 0.879 | 0.771 | 0.822 |
+| Held-out, without Records Committee proceedings | 1,523 | 0.863 | 0.823 | 0.843 |
+| Held-out *The Flicker* (1929-1963) | 372 | 0.753 | 0.712 | 0.732 |
+| Held-out *The Loon* (1964-2024) | 1,198 | 0.909 | 0.665 | 0.768 |
+
+By decade, held-out years only:
+
+| Decade | Start pages | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|
+| 1930s | 17 | 0.622 | 0.609 | 0.615 |
+| 1940s | 113 | 0.682 | 0.694 | 0.688 |
+| 1950s | 157 | 0.780 | 0.670 | 0.721 |
+| 1960s | 201 | 0.876 | 0.813 | 0.843 |
+| 1970s | 315 | 0.890 | 0.890 | 0.890 |
+| 1980s | 386 | 0.919 | 0.685 | 0.785 |
+| 1990s | 312 | 0.896 | 0.573 | 0.699 |
+| 2000s | 61 | 0.941 | 0.420 | 0.581 |
+| 2010s | 8 | 0.987 | 0.520 | 0.681 |
+
+Precision holds near 0.9 from the 1960s on. Recall is the weak side, and most of the gap is the Records Committee proceedings: 47 held-out start pages, where the index lists every species the committee voted on and the model misses most of them. 12 of the 15 start pages with the most disagreements are proceedings. Leaving them out lifts held-out recall from 0.674 to 0.823. 471 index entries sit on pages no article covers, and 3,441 start pages have no index entry; neither is scored.
+
+On the five sample issues, over 26 indexed articles, F1 was 0.923, but 24 of those were in tuning years. The full archive gives 1,570 held-out start pages instead of 2.
 
 The first version did much worse: precision 0.349 over 14 articles, mostly because one 1984 article got 55 subject species where the index names one. Tying subjects to each article's headline and splitting notes printed under one heading fixed that (#8). That article now gets one subject, Lesser Black-backed Gull.
 
@@ -431,7 +489,7 @@ A record kind is one of `first_state_record`, `rare_record`, `nesting`, `unusual
 
 Each valid reply is cached in `data/model_cache/`, keyed by a hash of the model and everything the request sends, so a rerun pays only for articles that changed. The command exits non-zero when an article got no valid reply. Run it again to retry those.
 
-The log prints, per chunk file, the articles sent, the tokens, and the cost in dollars, both for this run and with no cache. The default model, `claude-haiku-5-5`, costs $0.10 per million input tokens and $0.50 per million output tokens. `--dry-run` prints the characters each issue would send, about 4 to a token. The five sample issues send 80 articles and about 365,000 characters. A live run with no cache took about 234,000 input and 40,000 output tokens, thinking included: $0.04, about a cent per issue, or a few dollars for the whole archive.
+The log prints, per chunk file, the articles sent, the tokens, and the cost in dollars, both for this run and with no cache. The default model, `claude-haiku-5-5`, costs $0.10 per million input tokens and $0.50 per million output tokens. `--dry-run` prints the characters each issue would send, about 4 to a token. The five sample issues send 80 articles and about 365,000 characters. A live run with no cache took about 234,000 input and 40,000 output tokens, thinking included: $0.04, about a cent per issue. The full archive took about 21.0 million input and 3.6 million output tokens with no cache: $3.93.
 
 `--examples <file>` shows the model worked examples before each article. Each line holds an article's `year`, `issue`, `heading`, `first_page`, `last_page`, `candidates`, and `text`, and the `answer` it should get, as `{"subjects": [...]}`. Examples come only from tuning years, and the command refuses one from a held-out year, so the held-out score never sees its own answers. The file holds journal text, so keep it under `data/`.
 

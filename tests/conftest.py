@@ -3,6 +3,7 @@ import json
 import math
 import os
 import uuid
+from collections import deque
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from opensearchpy import OpenSearch
 from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
 from loon_graphrag.index import search_pipeline_name
+from loon_graphrag.model_client import ModelReply, ModelRequest, Usage
 from loon_graphrag.sections import SEASONAL_REPORT_PAGES
 from loon_graphrag.synonyms import CLEMENTS
 
@@ -36,6 +38,23 @@ class FakeEmbedder:
         raw = [byte - 127.5 for byte in digest[: self.dimension]]
         norm = math.sqrt(sum(x * x for x in raw))
         return [x / norm for x in raw]
+
+
+class FakeModelClient:
+    """Returns scripted replies in order and records each request."""
+
+    def __init__(self, *texts: str | None, model: str = "fake-model") -> None:
+        self.replies = deque(texts)
+        self.requests: list[ModelRequest] = []
+        self._model = model
+
+    @property
+    def model(self) -> str:
+        return self._model
+
+    def complete(self, request: ModelRequest) -> ModelReply:
+        self.requests.append(request)
+        return ModelReply(self.replies.popleft(), Usage(100, 10))
 
 
 @pytest.fixture

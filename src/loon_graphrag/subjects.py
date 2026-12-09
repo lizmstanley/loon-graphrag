@@ -2,7 +2,6 @@
 record it reports."""
 
 import argparse
-import hashlib
 import json
 import logging
 from collections.abc import Iterator, Sequence, Set
@@ -23,8 +22,6 @@ from loon_graphrag.issue import Issue
 from loon_graphrag.jsonl import JsonlFieldError, Row, field, optional_field, read_rows
 from loon_graphrag.model_client import (
     DEFAULT_MODEL,
-    EFFORT,
-    MAX_OUTPUT_TOKENS,
     NO_USAGE,
     AnthropicModelClient,
     ModelClient,
@@ -32,6 +29,12 @@ from loon_graphrag.model_client import (
     Turn,
     Usage,
     cost,
+)
+from loon_graphrag.model_replies import (
+    DEFAULT_CACHE_DIR,
+    CheckedModel,
+    InvalidReplyError,
+    NoValidReplyError,
 )
 from loon_graphrag.sections import SEASONAL_REPORT_PAGES, SeasonalPages, load_seasonal_pages
 from loon_graphrag.tagging import (
@@ -45,8 +48,6 @@ from loon_graphrag.tagging import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_SUBJECT_DIR = Path("data/subjects")
-DEFAULT_CACHE_DIR = Path("data/model_cache")
-MAX_ATTEMPTS = 3
 
 
 class RecordKind(StrEnum):
@@ -102,7 +103,6 @@ Empty when the text places them in no county.
 Reply with JSON only."""
 
 SUBJECT_FIELDS = frozenset({"species", "page", "record_kinds", "counties"})
-CORRECTION = "That reply was invalid: {reason}. Reply again with JSON that follows the schema."
 
 
 @dataclass(frozen=True)
@@ -131,24 +131,6 @@ class Example:
 
     article: Article
     answer: str
-
-
-class InvalidReplyError(ValueError):
-    """subjects: a model reply is not JSON that follows the article's schema."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(f"subjects: invalid reply: {reason}")
-        self.reason = reason
-
-
-class NoValidReplyError(RuntimeError):
-    """subjects: every attempt at an article returned an invalid reply."""
-
-    def __init__(self, article_id: str, attempts: int, reason: str, usage: Usage) -> None:
-        super().__init__(f"subjects: {article_id}: {attempts} invalid replies, last: {reason}")
-        self.article_id = article_id
-        self.reason = reason
-        self.usage = usage
 
 
 class HeldOutExampleError(ValueError):
@@ -277,79 +259,24 @@ def request(article: Article, examples: Sequence[Example]) -> ModelRequest:
 
 
 class SubjectFinder:
-    """
-    Asks the model about one article at a time and caches each valid reply on disk under
-    a hash of everything the request sends, so a rerun spends nothing.
-    """
+    """Asks the model about one article at a time, through the reply cache."""
 
     def __init__(
         self, client: ModelClient, cache_dir: Path, examples: Sequence[Example] = ()
     ) -> None:
-        self._client = client
-        self._cache_dir = cache_dir
+        self._model = CheckedModel(client, cache_dir)
         self._examples = tuple(examples)
 
     def answer(self, article: Article) -> Answer:
         """
-        An invalid reply is retried with the reason it failed, up to MAX_ATTEMPTS.
-
         @raises NoValidReplyError: no attempt returned a valid reply.
         """
-        first = request(article, self._examples)
-        path = self._cache_dir / f"{self._key(first)}.json"
-        if path.is_file():
-            cached = json.loads(path.read_text(encoding="utf-8"))
-            usage = Usage(cached["input_tokens"], cached["output_tokens"])
-            return Answer(parse_reply(cached["text"], article), usage, is_cached=True)
-        current, usage, reason = first, NO_USAGE, ""
-        for _ in range(MAX_ATTEMPTS):
-            reply = self._client.complete(current)
-            usage += reply.usage
-            try:
-                subjects = parse_reply(reply.text, article)
-            except InvalidReplyError as err:
-                reason = err.reason
-                current = _retry(first, current, reply.text, reason)
-                continue
-            self._store(path, reply.text, usage)
-            return Answer(subjects, usage, is_cached=False)
-        raise NoValidReplyError(article.article_id, MAX_ATTEMPTS, reason, usage)
-
-    def _key(self, first: ModelRequest) -> str:
-        payload = {
-            "model": self._client.model,
-            "effort": EFFORT,
-            "max_tokens": MAX_OUTPUT_TOKENS,
-            "system": first.system,
-            "turns": [[turn.role, turn.text] for turn in first.turns],
-            "schema": first.schema,
-        }
-        return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-
-    def _store(self, path: Path, text: str | None, usage: Usage) -> None:
-        self._cache_dir.mkdir(parents=True, exist_ok=True)
-        body = {
-            "text": text,
-            "input_tokens": usage.input_tokens,
-            "output_tokens": usage.output_tokens,
-        }
-        partial = path.with_suffix(".part")
-        partial.write_text(json.dumps(body), encoding="utf-8")
-        partial.replace(path)
-
-
-def _retry(
-    first: ModelRequest, current: ModelRequest, text: str | None, reason: str
-) -> ModelRequest:
-    """A reply with no text has nothing to correct, so the first request goes again."""
-    if text is None:
-        return first
-    turns = (
-        *current.turns,
-        Turn("assistant", text),
-        Turn("user", CORRECTION.format(reason=reason)),
-    )
-    return ModelRequest(current.system, turns, current.schema)
+        reply = self._model.ask(
+            request(article, self._examples),
+            lambda text: parse_reply(text, article),
+            article.article_id,
+        )
+        return Answer(reply.value, reply.usage, reply.is_cached)
 
 
 def load_examples(path: Path, tune_years: Set[int]) -> list[Example]:

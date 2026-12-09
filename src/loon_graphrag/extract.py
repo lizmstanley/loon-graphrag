@@ -50,14 +50,26 @@ class Extracted:
     issue_sources: Counter[IssueSource]
 
 
-def extract_folder(pdf_dir: Path, out_dir: Path) -> Iterator[Extracted]:
+@dataclass(frozen=True)
+class ExtractFailed:
+    """One PDF Docling could not convert, so it has no chunk file."""
+
+    pdf_path: Path
+    reason: str
+
+
+def extract_folder(
+    pdf_dir: Path, out_dir: Path, *, is_forced: bool = False
+) -> Iterator[Extracted | ExtractFailed]:
     """
     Extract every `<year>.pdf` and `<year>-<issue>.pdf` in a folder, writing a
-    `<year>.jsonl` or `<year>-<issue>.jsonl` for each.
+    `<year>.jsonl` or `<year>-<issue>.jsonl` for each. A PDF whose chunk file exists is
+    skipped, so a rerun after an interruption picks up where it stopped.
 
     @param pdf_dir: folder of journal PDFs.
     @param out_dir: folder for the JSON Lines files; created if missing.
-    @returns per PDF as each one finishes: its output.
+    @param is_forced: extract every PDF, even one whose chunk file exists.
+    @returns per PDF as each one finishes: its output, or why Docling failed on it.
     @raises NotADirectoryError: pdf_dir is not a folder.
     @raises IssueFileNameError: a PDF is named neither way.
     @raises ExtractDependencyError: Docling is not installed.
@@ -65,19 +77,46 @@ def extract_folder(pdf_dir: Path, out_dir: Path) -> Iterator[Extracted]:
     if not pdf_dir.is_dir():
         raise NotADirectoryError(f"extract: not a folder: {pdf_dir}")
     paths = sorted(pdf_dir.glob("*.pdf"))
-    pdfs = [issue_from_path(path) for path in paths]
-    converter = _converter()
+    pdfs = [(path, issue_from_path(path)) for path in paths]
     out_dir.mkdir(parents=True, exist_ok=True)
-    for path, pdf in zip(paths, pdfs, strict=True):
-        page_items = list(_page_items(converter.convert(path).document))
+    pending = pending_pdfs(pdfs, out_dir, is_forced=is_forced)
+    logger.info(
+        "Skipping %d of %d PDFs whose chunk file exists; --force extracts them again.",
+        len(pdfs) - len(pending),
+        len(pdfs),
+    )
+    if not pending:
+        return
+    converter = _converter()
+    from docling.datamodel.base_models import ConversionStatus
+
+    converted = {ConversionStatus.SUCCESS, ConversionStatus.PARTIAL_SUCCESS}
+    for path, pdf in pending:
+        result = converter.convert(path, raises_on_error=False)
+        if result.status not in converted:
+            reason = "; ".join(error.error_message for error in result.errors)
+            yield ExtractFailed(path, reason or result.status.value)
+            continue
+        page_items = list(_page_items(result.document))
         pages = read_pages(page_items)
         issues = _page_issues(pdf, [items for _, items in page_items])
         chunks = chunk_pdf(pdf, pages, issues)
-        out_path = out_dir / f"{pdf.slug}.jsonl"
+        out_path = chunk_path(out_dir, pdf)
         _write_jsonl(out_path, chunks)
         yield Extracted(
             out_path, chunks, _page_sources(pages), Counter(issue.source for issue in issues)
         )
+
+
+def chunk_path(out_dir: Path, pdf: Issue) -> Path:
+    return out_dir / f"{pdf.slug}.jsonl"
+
+
+def pending_pdfs(
+    pdfs: Sequence[tuple[Path, Issue]], out_dir: Path, *, is_forced: bool
+) -> list[tuple[Path, Issue]]:
+    """The PDFs to extract: all when forced, else those with no chunk file yet."""
+    return [(path, pdf) for path, pdf in pdfs if is_forced or not chunk_path(out_dir, pdf).exists()]
 
 
 def _page_issues(pdf: Issue, pages: Sequence[Sequence[PageItem]]) -> list[PageIssue]:
@@ -182,9 +221,17 @@ def main(argv: Sequence[str] | None = None) -> None:
         "pdf_dir", type=Path, help="folder of <year>.pdf and <year>-<issue>.pdf files"
     )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT_DIR, help="output folder")
+    parser.add_argument(
+        "--force", action="store_true", help="extract PDFs whose chunk file exists too"
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    for result in extract_folder(args.pdf_dir, args.out):
+    failed = 0
+    for result in extract_folder(args.pdf_dir, args.out, is_forced=args.force):
+        if isinstance(result, ExtractFailed):
+            failed += 1
+            logger.error("%s: failed: %s", result.pdf_path, result.reason)
+            continue
         pages = result.page_sources
         issues = result.issue_sources
         logger.info(
@@ -200,6 +247,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             issues[IssueSource.BOUNDARY],
             issues[IssueSource.NONE],
         )
+    if failed:
+        raise SystemExit(f"extract: {failed} PDFs failed; see the log for each reason")
 
 
 if __name__ == "__main__":

@@ -1,19 +1,19 @@
 {
   "threshold": 0.5,
   "positions": {
-    "title": 0.9,
+    "title": 0.5,
     "running_heading": 0.0,
     "body": 1.0,
-    "list": 0.5,
+    "list": 0.6,
     "caption": 1.0
   },
   "matches": {
     "current": 1.0,
-    "historical": 0.6,
+    "historical": 0.5,
     "banding": 0.5,
     "fuzzy": 0.5
   },
-  "lowercase": 0.0,
+  "lowercase": 0.5,
   "ambiguous": 0.5,
   "tune_years": [
     1934,

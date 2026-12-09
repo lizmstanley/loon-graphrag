@@ -353,17 +353,25 @@ def _tuning_f1(
 
 
 def report(truth: Truth, predictions: Predictions, settings: TagSettings, top: int) -> list[str]:
-    """Scores per split, era, and issue at each issue's page offset, then the largest
-    disagreements."""
+    """Scores per split, journal, held-out journal and decade, and issue at each issue's
+    page offset, then the largest disagreements."""
     offsets = page_offsets(truth, predictions)
     predictions = aligned(predictions, offsets)
     pages = predictions.pages
+
+    def held_out(issue: Issue) -> bool:
+        return issue.year not in settings.tune_years
+
+    decades = sorted({issue.year // 10 * 10 for issue in pages.values() if held_out(issue)})
     subsets: list[tuple[str, Callable[[Issue], bool]]] = [
         ("all", lambda issue: True),
-        ("tuning years", lambda issue: issue.year in settings.tune_years),
-        ("held-out years", lambda issue: issue.year not in settings.tune_years),
+        ("tuning years", lambda issue: not held_out(issue)),
+        ("held-out years", held_out),
         ("The Flicker", lambda issue: issue.year < FIRST_LOON_YEAR),
         ("The Loon", lambda issue: issue.year >= FIRST_LOON_YEAR),
+        ("held-out Flicker", lambda issue: held_out(issue) and issue.year < FIRST_LOON_YEAR),
+        ("held-out Loon", lambda issue: held_out(issue) and issue.year >= FIRST_LOON_YEAR),
+        *((f"held-out {d}s", _in_decade(d, held_out)) for d in decades),
         *((_label(issue), _is(issue)) for issue in sorted(set(pages.values()), key=_order)),
     ]
     lines = [
@@ -381,6 +389,10 @@ def report(truth: Truth, predictions: Predictions, settings: TagSettings, top: i
 
 def _is(issue: Issue) -> Callable[[Issue], bool]:
     return lambda other: other == issue
+
+
+def _in_decade(decade: int, held_out: Callable[[Issue], bool]) -> Callable[[Issue], bool]:
+    return lambda issue: held_out(issue) and issue.year // 10 * 10 == decade
 
 
 def _order(issue: Issue) -> tuple[int, int]:

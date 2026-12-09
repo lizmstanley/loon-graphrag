@@ -87,11 +87,14 @@ def test_report_scores_held_out_years_apart_from_tuning_years():
         IndexEntry(41, 10, "Proceedings of the Records Committee", "Merlin"),
     ]
     lines = report(align(index, records), {1957}, top=5)
-    rows = {line[:16].strip(): line[16:].split() for line in lines[1:7]}
+    rows = {line[:16].strip(): line[16:].split() for line in lines[1 : lines.index("")]}
     # articles, P, R, F1, tp, fp, fn
     assert rows["held-out years"] == ["2", "0.500", "0.500", "0.500", "1", "1", "1"]
     assert rows["tuning years"] == ["1", "1.000", "1.000", "1.000", "1", "0", "0"]
     assert rows["held-out, no RC"] == ["1", "0.500", "1.000", "0.667", "1", "1", "0"]
+    assert rows["held-out Flicker"] == rows["held-out 1950s"]
+    assert rows["held-out Flicker"][4:] == ["1", "1", "0"]
+    assert rows["held-out Loon"][4:] == ["0", "0", "1"]
     assert rows["held-out 1950s"][0] == "1"
     assert rows["held-out 1960s"][4:] == ["0", "0", "1"]
     assert "Most missed species (in the index, not a subject): Merlin (1)" in lines

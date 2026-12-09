@@ -113,7 +113,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <p class="sub">Hybrid search and a knowledge graph over the journal of the Minnesota Ornithologists’ Union</p>
 <p class="by">Liz Stanley</p>
 <p class="disclaimer">An independent project, not affiliated with or endorsed by the Minnesota Ornithologists’ Union.</p>
-<aside>Introduce myself: software engineer, birder. This is a personal project to make the journal archive searchable. The scores are from five sample issues so far.</aside>
+<aside>Introduce myself: software engineer, birder. This is a personal project to make the journal archive searchable. Extraction, search, and species tags cover every public year; the article subject scores are still from five sample issues.</aside>
 </section>
 
 <section data-n="2" id="journal">
@@ -174,7 +174,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <div class="step plan"><p>Graph (from the index) and questions (planned)</p></div>
 </div>
 <p class="lead">Each step is its own command with files in between, so any step can be rerun on its own. Search and species tagging both read the page text.</p>
-<aside>Solid boxes are built and run on five sample issues: 1936, 1957, 1964, 1984 and 2018. Dashed is partly built: the graph is loaded from the species index, and links from the text and the question server are planned.</aside>
+<aside>Solid boxes are built. Extraction, indexing, and tagging have run on every public year, 1929 to 2024; article subjects only on five sample issues: 1936, 1957, 1964, 1984 and 2018. Dashed is partly built: the graph is loaded from the species index, and links from the text and the question server are planned.</aside>
 </section>
 
 <section data-n="6" id="extract" class="alt">
@@ -219,7 +219,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <p>3. <i>The Loon</i> Vol. 90, No. 4 (2018), p. 149 · seasonal_report</p>
 <p class="hd">   The 2018 Spring Season 1 March to 31 May 2018</p>
 </div>
-<p class="lead">Result 2 is the state’s first record, October 1984. The 2018 hits are a spring report and a first Grant County record.</p>
+<p class="lead">Over five sample issues. Result 2 is the state’s first record, October 1984. The 2018 hits are a spring report and a first Grant County record.</p>
 <aside>Real output from the five sample issues; the matching passages under each result are trimmed here. Result 3’s passage mentions a Lesser Black-backed Gull at North Ottawa Impoundment, a first record for Grant County.</aside>
 </section>
 
@@ -263,17 +263,17 @@ x-connector{color:var(--yellow);border-width:3px;}
 <h2 class="title">How Good Is It?</h2>
 <table class="tbl" style="font-size:32px">
 <tr><th style="width:42%">Pages scored against the index</th><th style="text-align:right">Pages</th><th style="text-align:right">Precision</th><th style="text-align:right">Recall</th><th style="text-align:right">F1</th></tr>
-<tr><td>Test years (1936, 2018)</td><td style="text-align:right">57</td><td style="text-align:right">0.92</td><td style="text-align:right">0.97</td><td style="text-align:right" class="accent">0.94</td></tr>
-<tr><td>Tuning years (1957, 1964, 1984)</td><td style="text-align:right">120</td><td style="text-align:right">0.82</td><td style="text-align:right">0.94</td><td style="text-align:right" class="accent">0.87</td></tr>
-<tr><td><i>The Flicker</i> (1936, 1957)</td><td style="text-align:right">45</td><td style="text-align:right">0.62</td><td style="text-align:right">0.96</td><td style="text-align:right" class="accent">0.75</td></tr>
-<tr><td><i>The Loon</i> (1964, 1984, 2018)</td><td style="text-align:right">132</td><td style="text-align:right">0.91</td><td style="text-align:right">0.95</td><td style="text-align:right" class="accent">0.93</td></tr>
+<tr><td>Test years</td><td style="text-align:right">11,739</td><td style="text-align:right">0.85</td><td style="text-align:right">0.90</td><td style="text-align:right" class="accent">0.87</td></tr>
+<tr><td>Tuning years</td><td style="text-align:right">3,129</td><td style="text-align:right">0.85</td><td style="text-align:right">0.89</td><td style="text-align:right" class="accent">0.87</td></tr>
+<tr><td><i>The Flicker</i> test years</td><td style="text-align:right">2,343</td><td style="text-align:right">0.48</td><td style="text-align:right">0.64</td><td style="text-align:right" class="accent">0.55</td></tr>
+<tr><td><i>The Loon</i> test years</td><td style="text-align:right">9,396</td><td style="text-align:right">0.92</td><td style="text-align:right">0.93</td><td style="text-align:right" class="accent">0.92</td></tr>
 </table>
 <div class="row">
 <div class="card"><h3>Recall</h3><p>Of the species the index lists on a page, how many I found.</p></div>
 <div class="card"><h3>Precision</h3><p>Of the species I tagged on a page, how many the index lists.</p></div>
 <div class="card"><h3>F1</h3><p>Both in one number. A low one pulls it down, so neither can hide the other.</p></div>
 </div>
-<aside>Weights were tuned only on years ending in 4 or 7; the test years were never seen during tuning. The test score is mostly 2018, whose text is clean. The Flicker’s low precision is the open question: tagger mistakes, or species the index simply doesn’t list on those pages. F1 is the harmonic mean of precision and recall: 2 × P × R ÷ (P + R). Unlike a plain average, it drops toward the weaker of the two.</aside>
+<aside>Weights were tuned only on years ending in 4 or 7; the test years were never seen during tuning. These are every public year, 1929 to 2024. From the 1970s on, F1 is 0.90 or better. The Flicker is the open question, worst in the 1940s and 1950s: page numbers that don’t line up, tagger mistakes, or species the index simply doesn’t list on those pages. F1 is the harmonic mean of precision and recall: 2 × P × R ÷ (P + R). Unlike a plain average, it drops toward the weaker of the two.</aside>
 </section>
 
 <section data-n="12" id="subjects" class="alt">
@@ -431,7 +431,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <section data-n="20" id="next">
 <h2 class="title">What’s Next</h2>
 <ul class="pts">
-<li>Run every public year, not just five sample issues <span class="teal">(in progress)</span></li>
+<li>Article subjects for every public year; extraction, search, and tags already cover them</li>
 <li>Score search against the index <span class="teal">(in progress)</span></li>
 <li>Link the graph to the text: species tags, article subjects, counties</li>
 <li>Build the question-answering server</li>

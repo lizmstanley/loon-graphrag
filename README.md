@@ -6,9 +6,25 @@ The journal exists as scanned PDFs with no search. This project extracts layout-
 
 ## Results so far
 
-Ground truth is the MOU's published species index, built by hand over decades, which lists the species on each page and the subject species of each article. The tagging and subject numbers below come from 17 years of the journal (the five sample issues plus twelve more years from 1950 to 2014), scored without retuning on 11 held-out years. The Neo4j graph is seeded from the reference data (17,020 pages, 3,672 articles, 375 issues, 87 counties, and 2,487 bird names pointing at 2,304 species; full load in ~44 seconds). Full-archive indexing and the MCP server come next.
+These numbers come from the full public archive, 1929 to 2024: 373 PDFs (372 single issues and the whole of 1935), 16,800 PDF pages, and 76,476 chunks. Ground truth is the MOU's published species index, built by hand over decades, which lists the species on each page and the subject species of each article. The Neo4j graph is seeded from the reference data (17,020 pages, 3,672 articles, 375 issues, 87 counties, and 2,487 bird names pointing at 2,304 species; a full load takes about 44 seconds), but holds no chunks yet. The MCP server isn't built.
 
 For the full write-up, see [Making 95 years of The Loon searchable](https://lizstanley.com/blog/searching-the-loon/).
+
+### Full-archive run
+
+| Step | Wall time | Notes |
+|---|---:|---|
+| `loon-extract` | 11 h 10 min | three processes over thirds of the pages, on the CPU |
+| `loon-index` | 1 h 36 min | 76,476 documents, embeddings on the CPU |
+| `loon-tag-score --tune` | 17 min | |
+| `loon-tag` | 9 min | |
+| `loon-tag-score` | 4 min | |
+| `loon-subjects` | not run | no API key on the machine that ran it |
+
+Every PDF extracted, and none failed. Some extracted with gaps:
+
+- *The Flicker* 1929 to 1939: in 25 issues, extraction reads a printed page number on 4 pages or fewer, so almost none of their 848 chunks can be scored against the index. Across the archive, 4,656 chunks have no printed page.
+- 1981 No. 1, 1984 Nos. 2, 3, and 4, 1985 No. 1, 2011 No. 1, and 2023 No. 1: a fifth to two fifths of the pages in each have no chunks. I haven't checked whether those are photo pages or pages whose text Docling misses.
 
 ### Search
 
@@ -16,44 +32,60 @@ A plain-words question returns cited passages from keyword and vector search, fu
 
 ```text
 $ uv run loon-search "Lesser Black-backed Gull first state record" --size 3
-1. *The Loon* Vol. 90, No. 4 (2018), p. 161 · seasonal_report
-   Key to the Seasonal Report
-2. *The Loon* Vol. 56, No. 4 (1984), p. 240 · article
-   MINNESOTA'S FIRST LESSER BLACKBACKED GULL: OCTOBER BIRDING, PART II
-3. *The Loon* Vol. 90, No. 4 (2018), p. 149 · seasonal_report
-   The 2018 Spring Season 1 March to 31 May 2018
+1. *The Loon* Vol. 70, No. 1 (1998), p. 63 · article
+   FIRST-YEAR LESSER BlACK-BACKED GULL IN ISANTI COUNTY - On 6 April
+2. *The Loon* Vol. 67, No. 4 (1995), p. 249 · article
+   BLACK-LEGGED KITnWAKE AT BLACK DOG LAKE - On 1 Dec. 1995, I discov
+3. *The Loon* Vol. 95, No. 3 (2023), p. 125 · seasonal_report
+   The 2022 Winter Season 1 December 2022 through 28 February 2023
 ```
 
-`loon-search-score` scores search against the pages the species index names (see [Score search](#score-search)). There's no archive score yet: the full archive is still being indexed.
+The 1984 article on the first state record, which topped this search over the five sample issues, is no longer in the top three over the full archive. With `--size 10` it ranks 8th. The OCR slips in the headings ("BlACK", "KITnWAKE") are in the journal's text layer.
+
+`loon-search-score` scores search against the pages the species index names (see [Score search](#score-search)). It hasn't been run on the full archive yet.
 
 ### Species tagging
 
-`loon-tag` finds the species named on each page, under current names, historical names, banding codes, and OCR slips. Weights were tuned on 1957, 1964, and 1984, then scored across all 17 years without retuning:
+`loon-tag` finds the species named on each page, under current names, historical names, banding codes, and OCR slips. The settings were tuned with `loon-tag-score --tune` on the 19 tuning years (years ending in 4 or 7), and every other year is held out. Scored per page against the species index:
 
 | Pages | Count | Precision | Recall | F1 |
 |---|---:|---:|---:|---:|
-| Held-out years | 1,768 | 0.860 | 0.918 | 0.888 |
-| Tuning years | 728 | 0.896 | 0.965 | 0.929 |
-| *The Flicker* (1936 to 1962) | 291 | 0.552 | 0.666 | 0.604 |
-| *The Loon* (1964 to 2018) | 2,205 | 0.900 | 0.953 | 0.926 |
+| Held-out years | 11,739 | 0.850 | 0.898 | 0.874 |
+| Tuning years | 3,129 | 0.849 | 0.890 | 0.869 |
+| Held-out *The Flicker* (1929-1963) | 2,343 | 0.483 | 0.638 | 0.550 |
+| Held-out *The Loon* (1964-2024) | 9,396 | 0.916 | 0.934 | 0.925 |
 
-Most of *The Flicker*'s gap comes from fixed page-number shifts in the published index rather than tagging errors: widening the scorer's constant per-issue shift tolerance from 6 to 14 pages brings *The Flicker* to F1 0.784 and the held-out years to F1 0.908.
+By decade, held-out years only:
+
+| Decade | Pages | Precision | Recall | F1 |
+|---|---:|---:|---:|---:|
+| 1920s | 1 | 0.875 | 1.000 | 0.933 |
+| 1930s | 132 | 0.631 | 0.884 | 0.736 |
+| 1940s | 582 | 0.447 | 0.609 | 0.516 |
+| 1950s | 1,125 | 0.422 | 0.575 | 0.487 |
+| 1960s | 1,047 | 0.680 | 0.782 | 0.727 |
+| 1970s | 1,318 | 0.873 | 0.929 | 0.900 |
+| 1980s | 1,579 | 0.895 | 0.941 | 0.918 |
+| 1990s | 1,885 | 0.920 | 0.941 | 0.930 |
+| 2000s | 1,829 | 0.927 | 0.936 | 0.932 |
+| 2010s | 1,444 | 0.950 | 0.930 | 0.940 |
+| 2020s | 797 | 0.961 | 0.962 | 0.962 |
+
+From the 1970s on, F1 is 0.90 or better. *The Flicker* years score far lower, worst in the 1940s and 1950s, where both precision and recall fall to about 0.6 or less. Single pages hold many of the disagreements, such as volume 32 page 97 (95 index species not tagged) and volume 30 page 102 (93 tags not in the index). I haven't yet sorted out how much is page alignment, tagger errors, or gaps in the index.
+
+The five sample issues scored 0.944 held out, but that was mostly 2018, whose text is clean. Tuning on the full archive changed four settings (`title` 0.9 to 0.5, `list` 0.5 to 0.6, `historical` 0.6 to 0.5, `lowercase` 0 to 0.5), and held-out F1 now rests on 11,739 pages instead of 57.
 
 ### Article subjects
 
-`loon-subjects` asks Claude which tagged species each article is about. After tying subjects to each article's headline and splitting notes sections on their titles (#8), the 17-year run sent 1,233 articles for $0.66 total (about 4 cents per journal year):
+Not run on the full archive: the machine that ran it had no Anthropic API key. `loon-subjects --dry-run` finds 10,067 articles and notes, 7,573 of them with candidates to send, about 29.8 million characters. That's 82 times what the five sample issues sent. At the sample run's token count, it would cost about $3.60 with `claude-haiku-5-5`. That's an estimate, not a measured cost.
 
-| Articles | Count | Precision | Recall | F1 |
-|---|---:|---:|---:|---:|
-| Held-out years | 236 | 0.890 | 0.723 | 0.798 |
-| Tuning years | 118 | 0.886 | 0.832 | 0.858 |
-| Held-out, without Records Committee reports | 229 | 0.884 | 0.840 | 0.861 |
+On the five sample issues, over the 26 articles the index covers, precision was 0.913, recall 0.933, and F1 0.923. 24 of them are in tuning years and only 2 are held out, which is too few for a held-out score. The sample run sent 80 articles, for 233,785 input and 40,819 output tokens, about $0.04.
 
-Seven Records Committee proceedings reports (which each review 15 to 25 species) account for 97 of the 171 missed species on held-out years, a definition issue rather than a model failure.
+The first version did much worse: precision 0.349 over 14 articles, mostly because one 1984 article got 55 subject species where the index names one. Tying subjects to each article's headline and splitting notes printed under one heading fixed that (#8). That article now gets one subject, Lesser Black-backed Gull.
 
 ## Status
 
-Active development: extraction, OpenSearch hybrid search, species tagging, LLM subject detection, search scoring, and the Neo4j reference graph are built; full-archive indexing and the MCP server are next.
+Active development: extraction, OpenSearch hybrid search, species tagging, LLM subject detection, search scoring, and the Neo4j reference graph are built, and the full public archive is extracted and indexed. Answering questions with citations and the MCP server are next.
 
 A [slide deck](https://lizstanley.com/loon-graphrag/deck/) walks through the project so far: the pipeline, search, species tagging, how it is scored, and the loaded graph. Arrow keys move between slides and `n` shows the speaker notes. Its source is in [docs/deck](docs/deck/index.html). The one journal page it shows in full is from 1930 and in the public domain.
 
@@ -90,9 +122,10 @@ Extraction reads each whole-year `<year>.pdf` and single-issue `<year>-<issue>.p
 ```sh
 uv sync --extra extract
 uv run loon-extract data/pdfs                # or --out <folder>
+uv run loon-extract data/pdfs --force        # extract PDFs that already have a chunk file too
 ```
 
-The first run downloads Docling's layout and table models. Each chunk is text from one page, in reading order, without the running header or footer:
+A PDF whose chunk file already exists is skipped, so a rerun after an interruption picks up where it stopped. The log says how many were skipped. `--force` extracts them again. A PDF Docling can't convert is logged with the reason and gets no chunk file. The run goes on to the next PDF and exits non-zero at the end. The first run downloads Docling's layout and table models. Each chunk is text from one page, in reading order, without the running header or footer:
 
 | Field | Meaning |
 |---|---|
@@ -258,7 +291,7 @@ uv run loon-tag-score --tune            # tune on data/chunks and rewrite tag_se
 uv run loon-tag                         # then tag again with the new settings
 ```
 
-It prints precision, recall, and F1 for species and for groups, for all pages, the tuning years, the held-out years, each journal, and each issue. Pages from chunks with no issue are scored together per year, as `<year> no issue`. Then it lists the species most often missed or extra, and the pages with the most disagreements.
+It prints precision, recall, and F1 for species and for groups, for all pages, the tuning years, the held-out years, each journal, the held-out years of each journal and each decade, and each issue. Pages from chunks with no issue are scored together per year, as `<year> no issue`. Then it lists the species most often missed or extra, and the pages with the most disagreements.
 
 - Index names resolve the same way tags do, so a renamed species still matches. Group headings in the index ("Duck") score against group tags only.
 - Rows with year 0 and rows with no name are left out and counted, as are index names that resolve to nothing.
@@ -314,7 +347,7 @@ uv run loon-subjects-score              # read data/subjects
 
 An index entry belongs to the article whose pages hold its first page, the one that starts latest when two do. Articles that start on the same page score as one, as two notes sharing a page do. It scores only articles the index has an entry for, since the index leaves out many articles, most of all after 2000.
 
-It prints precision, recall, and F1 on the held-out years, which is the reported score, then the tuning years, all years, the held-out years without the Records Committee proceedings, and each decade of held-out years. The tuning years are the ones in `tag_settings.json`. Then it lists the species most often missed or extra, and the articles with the most disagreements. It also counts index entries on pages no article covers, articles with no index entry, failed articles, and index names that resolve to no single species.
+It prints precision, recall, and F1 on the held-out years, which is the reported score, then the tuning years, all years, the held-out years without the Records Committee proceedings, and the held-out years of each journal and each decade. The tuning years are the ones in `tag_settings.json`. Then it lists the species most often missed or extra, and the articles with the most disagreements. It also counts index entries on pages no article covers, articles with no index entry, failed articles, and index names that resolve to no single species.
 
 ## Build the graph
 

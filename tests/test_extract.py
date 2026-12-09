@@ -1,6 +1,12 @@
+import logging
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 
-from loon_graphrag.extract import extract_folder, text_by_page
+from loon_graphrag import extract
+from loon_graphrag.extract import ExtractFailed, extract_folder, pending_pdfs, text_by_page
+from loon_graphrag.issue import issue_from_path
 
 
 def test_text_by_page_splits_a_paragraph_that_runs_onto_the_next_page():
@@ -49,3 +55,57 @@ def test_text_by_page_keeps_one_page_item_whole():
 def test_extract_folder_rejects_a_missing_folder(tmp_path):
     with pytest.raises(NotADirectoryError, match="extract: not a folder"):
         next(extract_folder(tmp_path / "missing", tmp_path / "out"))
+
+
+def _pdfs(*names):
+    return [(Path(name), issue_from_path(Path(name))) for name in names]
+
+
+def test_pending_pdfs_leaves_out_pdfs_whose_chunk_file_exists(tmp_path):
+    (tmp_path / "1957-3.jsonl").write_text("")
+    pending = pending_pdfs(_pdfs("1935.pdf", "1957-3.pdf", "1957-4.pdf"), tmp_path, is_forced=False)
+    assert [path.name for path, _ in pending] == ["1935.pdf", "1957-4.pdf"]
+
+
+def test_pending_pdfs_keeps_every_pdf_when_forced(tmp_path):
+    (tmp_path / "1957-3.jsonl").write_text("")
+    pending = pending_pdfs(_pdfs("1957-3.pdf", "1957-4.pdf"), tmp_path, is_forced=True)
+    assert [path.name for path, _ in pending] == ["1957-3.pdf", "1957-4.pdf"]
+
+
+def test_extract_folder_skips_a_folder_already_extracted_without_loading_docling(
+    tmp_path, monkeypatch, caplog
+):
+    pdf_dir, out_dir = tmp_path / "pdfs", tmp_path / "chunks"
+    pdf_dir.mkdir()
+    out_dir.mkdir()
+    for slug in ("1935", "1957-3"):
+        (pdf_dir / f"{slug}.pdf").write_bytes(b"")
+        (out_dir / f"{slug}.jsonl").write_text("")
+
+    def no_converter():
+        raise AssertionError("Docling loaded with nothing to extract")
+
+    monkeypatch.setattr(extract, "_converter", no_converter)
+    with caplog.at_level(logging.INFO):
+        assert list(extract_folder(pdf_dir, out_dir)) == []
+    assert "Skipping 2 of 2 PDFs" in caplog.text
+
+
+@pytest.mark.parametrize("status", ["FAILURE", "SKIPPED"], ids=["failure", "skipped"])
+def test_extract_folder_reports_a_pdf_docling_cannot_convert(tmp_path, monkeypatch, status):
+    base_models = pytest.importorskip("docling.datamodel.base_models")
+    pdf_dir = tmp_path / "pdfs"
+    pdf_dir.mkdir()
+    (pdf_dir / "1957-3.pdf").write_bytes(b"")
+
+    class FailingConverter:
+        def convert(self, path, raises_on_error):
+            assert raises_on_error is False
+            error = SimpleNamespace(error_message=f"cannot read {path.name}")
+            return SimpleNamespace(status=base_models.ConversionStatus[status], errors=[error])
+
+    monkeypatch.setattr(extract, "_converter", FailingConverter)
+    results = list(extract_folder(pdf_dir, tmp_path / "chunks"))
+    assert results == [ExtractFailed(pdf_dir / "1957-3.pdf", "cannot read 1957-3.pdf")]
+    assert not (tmp_path / "chunks" / "1957-3.jsonl").exists()

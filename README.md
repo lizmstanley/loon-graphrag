@@ -2,11 +2,11 @@
 
 Hybrid search and a knowledge graph over *The Flicker* (1929-1963) and *The Loon* (1964-present), the journal of the Minnesota Ornithologists' Union.
 
-The journal exists as scanned PDFs with no search. This project extracts layout-aware text from them, indexes it in OpenSearch for keyword and vector search, and maps species, historical bird names, counties, observers, and articles in Neo4j. An MCP server answers questions with citations to volume and page.
+The journal exists as scanned PDFs with no search. This project extracts layout-aware text from them, indexes it in OpenSearch for keyword and vector search, and maps species, historical bird names, counties, observers, and articles in Neo4j. An MCP server lets an AI assistant search the archive and cite volume and page.
 
 ## Results so far
 
-These numbers come from the full public archive, 1929 to 2024: 373 PDFs (372 single issues and the whole of 1935), 16,800 PDF pages, and 76,476 chunks. Ground truth is the MOU's published species index, built by hand over decades, which lists the species on each page and the subject species of each article. The Neo4j graph is seeded from the reference data (17,020 pages, 3,672 articles, 375 issues, 87 counties, and 2,487 bird names pointing at 2,304 species; a full load takes about 44 seconds), but holds no chunks yet. The MCP server isn't built.
+These numbers come from the full public archive, 1929 to 2024: 373 PDFs (372 single issues and the whole of 1935), 16,800 PDF pages, and 76,476 chunks. Ground truth is the MOU's published species index, built by hand over decades, which lists the species on each page and the subject species of each article. The Neo4j graph is seeded from the reference data (17,020 pages, 3,672 articles, 375 issues, 87 counties, and 2,487 bird names pointing at 2,304 species; a full load takes about 44 seconds), but holds no chunks yet. The MCP server is built and answers over the full archive.
 
 For the full write-up, see [Making 95 years of The Loon searchable](https://lizstanley.com/blog/searching-the-loon/).
 
@@ -85,7 +85,7 @@ The first version did much worse: precision 0.349 over 14 articles, mostly becau
 
 ## Status
 
-Active development: extraction, OpenSearch hybrid search, species tagging, LLM subject detection, search scoring, and the Neo4j reference graph are built, and the full public archive is extracted and indexed. Answering questions with citations and the MCP server are next.
+Active development: extraction, OpenSearch hybrid search, species tagging, LLM subject detection, search scoring, the Neo4j reference graph, and the MCP server are built, and the full public archive is extracted and indexed. Chunks in the graph are next.
 
 A [slide deck](https://lizstanley.com/loon-graphrag/deck/) walks through the project so far: the pipeline, search, species tagging, how it is scored, and the loaded graph. Arrow keys move between slides and `n` shows the speaker notes. Its source is in [docs/deck](docs/deck/index.html). The one journal page it shows in full is from 1930 and in the public domain.
 
@@ -406,6 +406,86 @@ RETURN n.name, p.page_id ORDER BY p.year, p.page
 ```
 
 The integration tests load a small seed into the Neo4j at `NEO4J_TEST_URL` and skip when it is unset. They delete every node there first, so point it at a server whose graph you can lose, or rerun `loon-graph` after.
+
+## Connect an MCP client
+
+`loon-mcp` serves the archive to any Model Context Protocol client over stdio, so an assistant such as Claude, Gemini, or Copilot can search the journal and cite what it finds. The client's own model writes the answer: the server needs no model or API key. It runs on your machine and reads the local OpenSearch and Neo4j.
+
+```sh
+docker compose up -d opensearch neo4j
+uv sync --extra embed --extra graph --extra mcp
+```
+
+| Tool | What it returns |
+|---|---|
+| `search_journal` | the best-matching passages for a query, with optional `first_year`, `last_year`, `journal`, `section`, and `size` |
+| `get_page` | the whole text of a printed page by `volume` and `page`, in reading order, or of one passage by the `chunk_id` a search hit carries; `issue` narrows the page in the few volumes that number pages per issue |
+| `species_history` | a bird's current name, scientific name, family, and every other name it has had, each with its kind |
+| `species_index_articles` | the articles the published species index lists under any name of a bird, oldest first, with the total count; a name that is no single species, such as "Hummingbird sp.", lists its own |
+
+Every result carries its citation, such as `*The Loon* Vol. 90, No. 2 (2018), pp. 45-46`. A name resolves through the curated names, so "Gray Jay" finds Canada Jay and the articles indexed under either name. The species tools need Neo4j; when it is down or rejects the password they say so, and search and pages still work. The first search loads the embedding model, which takes a few seconds.
+
+`species_index_articles` reads the species index, the same data `loon-search-score` scores search against, so it is a lookup, not a search. No tool reads the index's page lists.
+
+Every client below starts the same command. Replace `/path/to/loon-graphrag` with your checkout. `uv run` keeps the extras `uv sync` installed.
+
+Claude Desktop, in `claude_desktop_config.json`, and Cursor, in `~/.cursor/mcp.json` or a project's `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "loon-graphrag": {
+      "command": "uv",
+      "args": ["--directory", "/path/to/loon-graphrag", "run", "loon-mcp"]
+    }
+  }
+}
+```
+
+Claude Code:
+
+```sh
+claude mcp add loon-graphrag -- uv --directory /path/to/loon-graphrag run loon-mcp
+```
+
+Gemini CLI, in `~/.gemini/settings.json`:
+
+```json
+{
+  "mcpServers": {
+    "loon-graphrag": {
+      "command": "uv",
+      "args": ["run", "loon-mcp"],
+      "cwd": "/path/to/loon-graphrag"
+    }
+  }
+}
+```
+
+VS Code (Copilot agent mode), in a workspace's `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "loon-graphrag": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["--directory", "/path/to/loon-graphrag", "run", "loon-mcp"]
+    }
+  }
+}
+```
+
+Any other client that starts a stdio server needs three values: the command `uv`, the arguments `run loon-mcp`, and the working directory `/path/to/loon-graphrag`. A client with no working directory setting takes `--directory /path/to/loon-graphrag` before `run`, as above.
+
+| Option | Meaning |
+|---|---|
+| `--url` | OpenSearch URL, `http://localhost:9200` by default |
+| `--index` | index alias, `loon-chunks` by default |
+| `--neo4j-url` | Neo4j URL, `bolt://localhost:7688` by default |
+| `--neo4j-user` | Neo4j user; the password comes from `NEO4J_PASSWORD`, as for `loon-graph` |
+
+The server writes only protocol messages to stdout and logs to stderr. Add options after `loon-mcp` in `args`. A client starts the server without your shell's environment or `.env`, so if you changed the Neo4j password, pass it in the client's config, as in `"env": {"NEO4J_PASSWORD": "..."}` beside `args`.
 
 ## Development
 

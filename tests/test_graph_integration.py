@@ -8,6 +8,7 @@ from collections import Counter
 import pytest
 
 from loon_graphrag.graph import DEFAULT_PASSWORD, DEFAULT_USER, build_seed, graph_counts, write_seed
+from loon_graphrag.species_graph import GraphLoginError, NameMatch, SpeciesGraph
 
 neo4j = pytest.importorskip("neo4j")
 
@@ -68,3 +69,61 @@ def test_schema_has_a_unique_key_per_label(driver, seed):
     assert keys["TaxonName"] == "name"
     assert keys["Page"] == "page_id"
     assert len(keys) == len({group.label for group in seed.nodes})
+
+
+@pytest.mark.parametrize(
+    ("asked", "expected"),
+    [
+        pytest.param("gray-jay", NameMatch(("Gray Jay",), ("Canada Jay",)), id="renamed"),
+        pytest.param(
+            "Traills Flycatcher",
+            NameMatch(("Traill's Flycatcher",), ("Alder Flycatcher", "Willow Flycatcher")),
+            id="split-with-no-minnesota-species",
+        ),
+        pytest.param(
+            "Common Moorhen",
+            NameMatch(("Common Moorhen",), ("Common Gallinule",)),
+            id="own-taxon-wins-over-the-names-it-became",
+        ),
+        pytest.param("Carbonated Warbler", NameMatch(("Carbonated Warbler",), ()), id="no-taxon"),
+        pytest.param("Dodo", NameMatch((), ()), id="unknown"),
+    ],
+)
+def test_a_name_matches_its_taxa(driver, seed, asked, expected):
+    assert SpeciesGraph(driver).match(asked) == expected
+
+
+def test_history_lists_family_and_older_names(driver, seed):
+    [jay] = SpeciesGraph(driver).history(["Canada Jay"])
+    assert (jay.name, jay.family, jay.family_sci_name) == ("Canada Jay", "Other Birds", "Avidae")
+    assert ("Gray Jay", "renamed") in {(n.name, n.kind) for n in jay.other_names}
+    assert "Canada Jay" not in {n.name for n in jay.other_names}
+
+
+def test_history_of_a_split_species_names_the_split(driver, seed):
+    [alder] = SpeciesGraph(driver).history(["Alder Flycatcher"])
+    assert ("Traill's Flycatcher", "split") in {(n.name, n.kind) for n in alder.other_names}
+
+
+def test_articles_under_any_name_of_the_taxon_are_one_article_each(driver, seed):
+    graph = SpeciesGraph(driver)
+    found = graph.articles(graph.match("Canada Jay"))
+    assert found.total == 1
+    [article] = found.articles
+    assert article.citation == "*The Loon* Vol. 90, No. 2 (2018), pp. 45-46"
+    assert (article.names, article.index_types) == (("Canada Jay", "Gray Jay"), ("N", "NP"))
+
+
+def test_articles_stop_at_the_limit_and_count_them_all(driver, seed):
+    graph = SpeciesGraph(driver)
+    found = graph.articles(graph.match("Common Loon"), limit=1)
+    assert found.total == 2
+    assert [a.headline for a in found.articles] == ["Backwards"]
+
+
+def test_a_wrong_password_is_a_login_error(driver):
+    with (
+        neo4j.GraphDatabase.driver(TEST_URL, auth=(DEFAULT_USER, "wrong")) as wrong,
+        pytest.raises(GraphLoginError),
+    ):
+        SpeciesGraph(wrong).match("Gray Jay")

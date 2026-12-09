@@ -6,7 +6,7 @@ import pytest
 from conftest import chunk_row, write_jsonl
 
 from loon_graphrag.index import index_folder, indexed_model
-from loon_graphrag.search import SearchFilters, search
+from loon_graphrag.search import SearchFilters, page_passages, passage, search
 from loon_graphrag.sections import Section
 
 SPOONBILL = "A Roseate Spoonbill fed in a pond in Bloomington."
@@ -87,3 +87,19 @@ def test_size_caps_the_results(client, indexed, embedder):
 
 def test_indexed_model_names_the_model_the_index_was_built_with(client, indexed, embedder):
     assert indexed_model(client, indexed) == embedder.model_name
+
+
+def test_a_page_is_found_by_volume_and_printed_page(client, indexed):
+    [found] = page_passages(client, 90, 150, alias=indexed)
+    assert (found.id, found.text) == ("2018-4-p10-0", SPOONBILL)
+    assert found.citation == "*The Loon* Vol. 90, No. 4 (2018), p. 150"
+
+
+def test_an_issue_narrows_a_page_to_that_issue(client, indexed):
+    assert [p.id for p in page_passages(client, 90, 150, 4, alias=indexed)] == ["2018-4-p10-0"]
+    assert page_passages(client, 90, 150, 3, alias=indexed) == []
+
+
+def test_a_passage_is_found_by_chunk_id(client, indexed):
+    assert passage(client, "2018-4-p2-0", alias=indexed).text == GRAY_JAY
+    assert passage(client, "2018-4-p2-9", alias=indexed) is None

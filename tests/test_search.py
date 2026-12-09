@@ -10,6 +10,7 @@ from loon_graphrag.search import (
     SearchYearsError,
     format_citation,
     main,
+    page_passages,
     result_from_hit,
     search,
     search_body,
@@ -122,6 +123,45 @@ def test_result_from_hit_joins_highlight_fragments():
         passage="a **Roseate Spoonbill** … in **Bloomington**",
         score=0.032,
     )
+
+
+class FakeClient:
+    def __init__(self, ids):
+        self.ids = ids
+        self.bodies = []
+
+    def search(self, index, body):
+        self.bodies.append(body)
+        return {"hits": {"hits": [passage_hit(chunk_id) for chunk_id in self.ids]}}
+
+
+def passage_hit(chunk_id):
+    pdf_page = int(chunk_id.split("-p")[1].split("-")[0])
+    source = {
+        "journal": "The Loon",
+        "year": 2018,
+        "volume": 90,
+        "issue": 4,
+        "pdf_page": pdf_page,
+        "printed_page": 141,
+        "page_source": "header",
+        "section": "article",
+        "heading": None,
+        "text": chunk_id,
+    }
+    return {"_id": chunk_id, "_source": source}
+
+
+def test_page_passages_come_in_reading_order():
+    client = FakeClient(["2018-4-p13-0", "2018-4-p12-10", "2018-4-p12-2", "2018-4-p12-0"])
+    passages = page_passages(client, 90, 141)
+    assert [p.id for p in passages] == [
+        "2018-4-p12-0",
+        "2018-4-p12-2",
+        "2018-4-p12-10",
+        "2018-4-p13-0",
+    ]
+    assert passages[0].citation == "*The Loon* Vol. 90, No. 4 (2018), p. 141"
 
 
 @pytest.mark.parametrize(

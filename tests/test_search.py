@@ -1,5 +1,6 @@
 import pytest
 
+from loon_graphrag.issue import Publication
 from loon_graphrag.pages import PageSource
 from loon_graphrag.search import (
     MAX_SIZE,
@@ -71,6 +72,32 @@ def test_filters_apply_to_both_keyword_and_vector_results():
     assert knn["filter"] == {"bool": {"filter": expected}}
 
 
+@pytest.mark.parametrize(
+    ("publication", "clause"),
+    [
+        pytest.param(
+            Publication.JOURNAL,
+            {"bool": {"must_not": {"term": {"publication": "newsletter"}}}},
+            id="journal-includes-documents-with-no-publication",
+        ),
+        pytest.param(
+            Publication.NEWSLETTER, {"term": {"publication": "newsletter"}}, id="newsletter"
+        ),
+    ],
+)
+def test_publication_filter(publication, clause):
+    filters = SearchFilters(publication=publication)
+    keyword, knn = subqueries(search_body("loons", VECTOR, filters, 10))
+    assert keyword["filter"] == [clause]
+    assert knn["filter"] == {"bool": {"filter": [clause]}}
+
+
+def test_no_publication_filter_searches_both():
+    keyword, knn = subqueries(search_body("loons", VECTOR, SearchFilters(), 10))
+    assert keyword["filter"] == []
+    assert "filter" not in knn
+
+
 def test_one_year_filters_to_that_year():
     keyword, _ = subqueries(
         search_body("loons", VECTOR, SearchFilters(years=range(1957, 1958)), 10)
@@ -99,6 +126,24 @@ def test_citation_without_a_printed_page_cites_the_pdf_page():
         result(journal="The Flicker", year=1957, volume=29, issue=3, printed_page=None, pdf_page=5)
     )
     assert cited == "*The Flicker* Vol. 29, No. 3 (1957), PDF p. 5"
+
+
+@pytest.mark.parametrize(
+    ("printed_page", "page"),
+    [pytest.param(4, "p. 4", id="printed"), pytest.param(None, "PDF p. 6", id="pdf-page")],
+)
+def test_newsletter_citation_names_title_month_year_and_page(printed_page, page):
+    newsletter = result(
+        id="minnesota-birding-2022-11-p6-0",
+        publication=Publication.NEWSLETTER,
+        journal="Minnesota Birding",
+        year=2022,
+        volume=None,
+        issue=11,
+        pdf_page=6,
+        printed_page=printed_page,
+    )
+    assert format_citation(newsletter) == f"*Minnesota Birding*, November 2022, {page}"
 
 
 def test_citation_without_a_known_issue_leaves_it_out():
@@ -192,6 +237,31 @@ def test_search_reads_dates_from_the_query(
     assert keyword["must"]["multi_match"]["query"] == searched
     assert keyword["filter"] == expected
     assert keyword.get("should", {}).get("term", {}).get("year", {}).get("value") == ranked_year
+
+
+def test_result_from_hit_reads_the_publication():
+    hit = {
+        "_id": "minnesota-birding-2022-11-p6-0",
+        "_score": 0.02,
+        "_source": {
+            "publication": "newsletter",
+            "journal": "Minnesota Birding",
+            "year": 2022,
+            "volume": None,
+            "issue": 11,
+            "pdf_page": 6,
+            "printed_page": 4,
+            "page_source": "header",
+            "section": "article",
+            "heading": None,
+        },
+        "highlight": {"text": ["a **Snowy Owl**"]},
+    }
+    found = result_from_hit(hit)
+    assert (found.publication, found.citation) == (
+        Publication.NEWSLETTER,
+        "*Minnesota Birding*, November 2022, p. 4",
+    )
 
 
 class FakeClient:

@@ -27,7 +27,7 @@ from loon_graphrag.ask import (
 from loon_graphrag.embed import SentenceTransformerEmbedder
 from loon_graphrag.graph import ARTICLE_INDEX
 from loon_graphrag.index import DEFAULT_ALIAS, DEFAULT_URL, indexed_model
-from loon_graphrag.issue import journal_name, volume_number
+from loon_graphrag.issue import Publication, journal_name, volume_number
 from loon_graphrag.jsonl import Row
 from loon_graphrag.model_client import (
     NO_USAGE,
@@ -66,6 +66,8 @@ RESULTS_FILE = "ask_results.jsonl"
 DEFAULT_PER_KIND = 14
 DEFAULT_SEED = 15
 PROGRESS_EVERY = 10
+# The species index the questions come from lists journal pages only.
+JOURNAL_ONLY = SearchFilters(publication=Publication.JOURNAL)
 
 _NESTING = re.compile(r"\bnest|\bbreed|\bbrood", re.IGNORECASE)
 _FIRST_STATE = re.compile(
@@ -522,7 +524,7 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     def retrieve(question: str) -> list[Passage]:
         return search_passages(
-            client, embedder, question, SearchFilters(), alias=args.index, size=args.size
+            client, embedder, question, JOURNAL_ONLY, alias=args.index, size=args.size
         )
 
     outcomes = run_questions(model, retrieve, questions.questions)

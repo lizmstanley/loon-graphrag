@@ -6,10 +6,12 @@ import pytest
 from conftest import FakeEmbedder, chunk_row, write_jsonl
 
 from loon_graphrag.index import (
+    PUBLICATION_FIELD,
     SEARCH_ANALYZER,
     SYNONYM_FILTER,
     IndexModelError,
     ensure_index,
+    index_body,
     index_folder,
 )
 from loon_graphrag.sections import Section
@@ -172,6 +174,46 @@ def test_ensure_index_replaces_changed_synonyms_in_place(client, alias, embedder
     settings = client.indices.get_settings(index=alias)[f"{alias}-v1"]["settings"]["index"]
     assert settings["analysis"]["filter"][SYNONYM_FILTER]["synonyms"] == ["Blue Goose, Snow Goose"]
     assert tokens(client, alias, "Blue Goose") == tokens(client, alias, "Snow Goose")
+
+
+def test_ensure_index_adds_the_publication_to_an_index_built_before_it(client, alias, embedder):
+    body = index_body(embedder, [])
+    del body["mappings"]["properties"][PUBLICATION_FIELD]
+    client.indices.create(index=f"{alias}-v1", body={**body, "aliases": {alias: {}}})
+    old = {**chunk_row("2018-4-p10-0", "A Gray Jay."), "section": "article"}
+    [vector] = embedder.embed([old["text"]])
+    client.index(index=alias, id=old["id"], body={**old, "embedding": vector}, refresh=True)
+
+    ensure_index(client, alias, embedder, [])
+
+    [mapping] = client.indices.get_mapping(index=alias).values()
+    assert mapping["mappings"]["properties"][PUBLICATION_FIELD] == {"type": "keyword"}
+    source = client.get(index=alias, id=old["id"])["_source"]
+    assert source[PUBLICATION_FIELD] == "journal"
+    assert source["embedding"] == pytest.approx(vector, rel=1e-6)
+
+
+def test_newsletter_file_reruns_without_touching_the_journal_files_of_that_year(
+    client, alias, tmp_path, reference_dir, embedder
+):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    write_jsonl(chunk_dir / "2018.jsonl", [chunk_row("2018-p3-0", "A Merlin.", issue=None)])
+    newsletter = {
+        **chunk_row("minnesota-birding-2018-03-p3-0", "A Snowy Owl.", issue=3),
+        "publication": "newsletter",
+        "journal": "Minnesota Birding",
+        "volume": None,
+    }
+    write_jsonl(chunk_dir / "minnesota-birding-2018-03.jsonl", [newsletter])
+
+    run(client, alias, chunk_dir, reference_dir, embedder)
+    write_jsonl(chunk_dir / "minnesota-birding-2018-03.jsonl", [])
+    (chunk_dir / "2018.jsonl").unlink()
+    run(client, alias, chunk_dir, reference_dir, embedder)
+
+    assert text_hits(client, alias, "Merlin") == ["2018-p3-0"]
+    assert text_hits(client, alias, "Snowy Owl") == []
 
 
 class OtherModel(FakeEmbedder):

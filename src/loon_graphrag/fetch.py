@@ -1,4 +1,4 @@
-"""Download the public journal PDFs, one file per year, from the MOU website."""
+"""Download the public journal and newsletter PDFs from the MOU website."""
 
 from __future__ import annotations
 
@@ -19,11 +19,13 @@ from pathlib import Path
 
 import httpx
 
+from loon_graphrag.issue import MONTH_PATTERN, Issue, Publication, issue_from_path
+
 logger = logging.getLogger(__name__)
 
 ISSUES_URL = "https://moumn.org/loon/?family=issues"
+NEWSLETTER_ISSUES_URL = "https://moumn.org/newsletter/issues/index_99.php"
 USER_AGENT = "loon-graphrag-fetch/0.1 (+https://github.com/lizmstanley/loon-graphrag)"
-DEFAULT_CACHE_DIR = Path("data/pdfs")
 MANIFEST_NAME = "manifest.json"
 DELAY_SECONDS = 5.0
 MAX_ATTEMPTS = 3
@@ -32,10 +34,45 @@ MAX_CONSECUTIVE_FAILURES = 3
 MEMBERS_ONLY_YEARS = 2
 TIMEOUT_SECONDS = 60.0
 
-_YEAR_LINK = re.compile(r"\bpdf/(\d{4})\.pdf\b")
 _YEAR_RANGE = re.compile(r"(\d{4})(?:-(\d{4}))?")
 _PDF_MAGIC = b"%PDF-"
-_PDF_PART_GLOB = "[0-9][0-9][0-9][0-9].pdf.part"
+
+
+@dataclass(frozen=True)
+class Archive:
+    """
+    Where a publication's issues page lists its PDFs. `link` finds each PDF on the
+    page, with a `year` group and, for an archive of single issues, an `issue` group.
+    `pdf_path` is the PDF's URL relative to the issues page, formatted with `year` and
+    `issue`. `part_glob` matches only the partial downloads this archive writes, since a
+    cache folder can hold other files.
+    """
+
+    publication: Publication
+    issues_url: str
+    link: re.Pattern[str]
+    pdf_path: str
+    default_cache: Path
+    part_glob: str
+
+
+JOURNAL_ARCHIVE = Archive(
+    Publication.JOURNAL,
+    ISSUES_URL,
+    re.compile(r"\bpdf/(?P<year>\d{4})\.pdf\b"),
+    "pdf/{year}.pdf",
+    Path("data/pdfs"),
+    "[0-9][0-9][0-9][0-9].pdf.part",
+)
+NEWSLETTER_ARCHIVE = Archive(
+    Publication.NEWSLETTER,
+    NEWSLETTER_ISSUES_URL,
+    re.compile(rf"""href\s*=\s*["'](?P<year>\d{{4}})-(?P<issue>{MONTH_PATTERN})\.pdf["']"""),
+    "{year}-{issue:02}.pdf",
+    Path("data/newsletter/pdfs"),
+    "minnesota-birding-*.pdf.part",
+)
+ARCHIVES = {archive.publication: archive for archive in (JOURNAL_ARCHIVE, NEWSLETTER_ARCHIVE)}
 
 
 class FileStatus(StrEnum):
@@ -74,10 +111,10 @@ class RetriesExhaustedError(RuntimeError):
 
 
 class IssuesPageError(RuntimeError):
-    """fetch: the issues page lists no year PDFs, so it is not the archive page."""
+    """fetch: the issues page lists no PDFs, so it is not the archive page."""
 
     def __init__(self, url: str) -> None:
-        super().__init__(f"fetch: no year PDFs listed on {url}")
+        super().__init__(f"fetch: no PDFs listed on {url}")
         self.url = url
 
 
@@ -110,13 +147,22 @@ def make_client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
     )
 
 
-def listed_years(html: str) -> list[int]:
-    """The years with a whole-year PDF link on the issues page, in order."""
-    return sorted({int(year) for year in _YEAR_LINK.findall(html)})
+def listed_issues(archive: Archive, html: str) -> list[Issue]:
+    """The issues with a PDF link on the archive's issues page, in order."""
+    found = {
+        Issue(int(m["year"]), _optional_int(m.groupdict().get("issue")), archive.publication)
+        for m in archive.link.finditer(html)
+    }
+    return sorted(found, key=lambda issue: issue.slug)
 
 
-def year_pdf_url(year: int) -> str:
-    return str(httpx.URL(ISSUES_URL).join(f"pdf/{year}.pdf"))
+def _optional_int(text: str | None) -> int | None:
+    return None if text is None else int(text)
+
+
+def pdf_url(archive: Archive, issue: Issue) -> str:
+    path = archive.pdf_path.format(year=issue.year, issue=issue.issue)
+    return str(httpx.URL(archive.issues_url).join(path))
 
 
 def is_members_only(year: int, current_year: int) -> bool:
@@ -145,14 +191,14 @@ class PoliteClient:
 
         return self._send(url, send)
 
-    def download(self, year: int, dest: Path) -> ManifestEntry:
+    def download(self, url: str, year: int, dest: Path) -> ManifestEntry:
         """
-        Download one year's PDF to `dest`, through a `.part` file renamed when complete.
+        Download one PDF to `dest`, through a `.part` file renamed when complete.
 
+        @param year: the year the PDF holds, for its manifest entry.
         @returns the manifest entry: downloaded, missing (no public PDF at the URL), or
             failed (retries ran out).
         """
-        url = year_pdf_url(year)
         part = _part_path(dest)
         try:
             body = self._send(url, lambda: self._stream_to(url, part, dest))
@@ -214,111 +260,133 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def read_manifest(cache_dir: Path) -> dict[int, ManifestEntry]:
+def read_manifest(cache_dir: Path) -> dict[Issue, ManifestEntry]:
     path = cache_dir / MANIFEST_NAME
     if not path.exists():
         return {}
     files = json.loads(path.read_text(encoding="utf-8"))["files"]
-    entries = (ManifestEntry(**raw) for raw in files.values())
-    return {entry.year: replace(entry, status=FileStatus(entry.status)) for entry in entries}
+    return {
+        issue_from_path(Path(name)): replace(entry, status=FileStatus(entry.status))
+        for name, entry in ((name, ManifestEntry(**raw)) for name, raw in files.items())
+    }
 
 
-def write_manifest(cache_dir: Path, entries: dict[int, ManifestEntry]) -> None:
-    files = {f"{year}.pdf": asdict(entries[year]) for year in sorted(entries)}
+def write_manifest(cache_dir: Path, entries: dict[Issue, ManifestEntry]) -> None:
+    by_name = {_pdf_name(issue): entry for issue, entry in entries.items()}
+    files = {name: asdict(by_name[name]) for name in sorted(by_name)}
     path = cache_dir / MANIFEST_NAME
     partial = _part_path(path)
     partial.write_text(json.dumps({"files": files}, indent=2) + "\n", encoding="utf-8")
     partial.replace(path)
 
 
-def _entry_from_file(year: int, path: Path) -> ManifestEntry:
+def _pdf_name(issue: Issue) -> str:
+    return f"{issue.slug}.pdf"
+
+
+def _entry_from_file(url: str, year: int, path: Path) -> ManifestEntry:
     with path.open("rb") as file:
         sha256 = hashlib.file_digest(file, "sha256").hexdigest()
     stat = path.stat()
     downloaded_at = datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(timespec="seconds")
-    return ManifestEntry(
-        year_pdf_url(year), year, FileStatus.DOWNLOADED, stat.st_size, sha256, downloaded_at
-    )
+    return ManifestEntry(url, year, FileStatus.DOWNLOADED, stat.st_size, sha256, downloaded_at)
 
 
-def fetch_years(
+def fetch_issues(
     client: PoliteClient,
+    archive: Archive,
     cache_dir: Path,
     years: Iterable[int] | None,
     *,
     current_year: int,
     force: bool = False,
     dry_run: bool = False,
-) -> Iterator[tuple[int, Action]]:
+) -> Iterator[tuple[Issue, Action]]:
     """
-    Download whole-year PDFs into `cache_dir` as `<year>.pdf`, recording each in the manifest.
+    Download an archive's PDFs into `cache_dir`, recording each in the manifest. A
+    journal PDF is saved as `<year>.pdf`, a newsletter PDF as
+    `minnesota-birding-<year>-<month>.pdf`.
 
-    A file already in the cache is kept unless `force` is set. A year the issues page does
-    not list is recorded as missing without a request.
+    A file already in the cache is kept unless `force` is set. A journal year the issues
+    page does not list is recorded as missing without a request.
 
     @param years: the years to fetch, or None for every year the issues page lists.
     @param current_year: sets the members-only window, which is never fetched.
     @param dry_run: read the issues page only; download and record nothing.
-    @returns per year as each one finishes: the year and what was done.
+    @returns per issue as each one finishes: the issue and what was done.
     @raises RetriesExhaustedError: the issues page kept failing.
-    @raises IssuesPageError: the issues page lists no years.
+    @raises IssuesPageError: the issues page lists no PDFs.
     @raises FetchAbortedError: several downloads in a row failed.
     """
-    listed = listed_years(client.get_text(ISSUES_URL))
+    listed = listed_issues(archive, client.get_text(archive.issues_url))
     if not listed:
-        raise IssuesPageError(ISSUES_URL)
+        raise IssuesPageError(archive.issues_url)
     manifest = read_manifest(cache_dir)
     if not dry_run:
         cache_dir.mkdir(parents=True, exist_ok=True)
-        for stale in cache_dir.glob(_PDF_PART_GLOB):
+        for stale in cache_dir.glob(archive.part_glob):
             stale.unlink()
     failures = 0
-    for year in listed if years is None else years:
-        path = cache_dir / f"{year}.pdf"
-        action = _plan(year, path, listed, current_year, force)
+    for issue in _wanted(archive, listed, years):
+        path = cache_dir / _pdf_name(issue)
+        url = pdf_url(archive, issue)
+        action = _plan(issue, path, listed, current_year, force)
         if dry_run or action is Action.MEMBERS_ONLY:
-            yield year, action
+            yield issue, action
             continue
         if action is Action.WOULD_DOWNLOAD:
-            entry = client.download(year, path)
+            entry = client.download(url, issue.year, path)
             action = Action(entry.status)
             failures = failures + 1 if action is Action.FAILED else 0
             if entry.status is not FileStatus.DOWNLOADED and path.exists():
-                entry = _recorded(year, path, manifest.get(year))
+                entry = _recorded(url, issue.year, path, manifest.get(issue))
         else:
-            entry = _recorded(year, path, manifest.get(year))
-        if manifest.get(year) != entry:
-            manifest[year] = entry
+            entry = _recorded(url, issue.year, path, manifest.get(issue))
+        if manifest.get(issue) != entry:
+            manifest[issue] = entry
             write_manifest(cache_dir, manifest)
-        yield year, action
+        yield issue, action
         if failures >= MAX_CONSECUTIVE_FAILURES:
             raise FetchAbortedError(failures)
 
 
+def _wanted(archive: Archive, listed: Sequence[Issue], years: Iterable[int] | None) -> list[Issue]:
+    """
+    The journal lists one PDF per year, so each year asked for is one PDF, listed or not.
+    The newsletter lists several per year, so only the listed ones can be asked for.
+    """
+    if years is None:
+        return list(listed)
+    if archive.publication is Publication.JOURNAL:
+        return [Issue(year) for year in years]
+    wanted = set(years)
+    return [issue for issue in listed if issue.year in wanted]
+
+
 def _plan(
-    year: int,
+    issue: Issue,
     path: Path,
-    listed: Sequence[int],
+    listed: Sequence[Issue],
     current_year: int,
     force: bool,
 ) -> Action:
-    if is_members_only(year, current_year):
+    if is_members_only(issue.year, current_year):
         return Action.MEMBERS_ONLY
     if not force and path.exists():
         return Action.CACHED
-    return Action.WOULD_DOWNLOAD if year in listed else Action.MISSING
+    return Action.WOULD_DOWNLOAD if issue in listed else Action.MISSING
 
 
-def _recorded(year: int, path: Path, entry: ManifestEntry | None) -> ManifestEntry:
-    """The manifest entry for a year the run did not download."""
+def _recorded(url: str, year: int, path: Path, entry: ManifestEntry | None) -> ManifestEntry:
+    """The manifest entry for an issue the run did not download."""
     if not path.exists():
-        return ManifestEntry(year_pdf_url(year), year, FileStatus.MISSING)
+        return ManifestEntry(url, year, FileStatus.MISSING)
     is_current = (
         entry is not None
         and entry.status is FileStatus.DOWNLOADED
         and entry.size == path.stat().st_size
     )
-    return entry if is_current else _entry_from_file(year, path)
+    return entry if is_current else _entry_from_file(url, year, path)
 
 
 def year_range(text: str) -> range:
@@ -340,31 +408,46 @@ def year_range(text: str) -> range:
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="loon-fetch",
-        description="Download public journal PDFs, one file per year, from the MOU website.",
+        description="Download public journal or newsletter PDFs from the MOU website.",
     )
     wanted = parser.add_mutually_exclusive_group(required=True)
     wanted.add_argument(
         "years", nargs="?", type=year_range, help="a year or range: 1957, 1950-1959"
     )
-    wanted.add_argument("--all", action="store_true", help="every public year (about 11 GB)")
-    parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE_DIR, help="download folder")
+    wanted.add_argument(
+        "--all", action="store_true", help="every public year (the journal is about 11 GB)"
+    )
+    parser.add_argument(
+        "--publication",
+        type=Publication,
+        choices=list(Publication),
+        default=Publication.JOURNAL,
+        help="the journal (one PDF per year) or the newsletter (one PDF per issue)",
+    )
+    parser.add_argument(
+        "--cache",
+        type=Path,
+        help="download folder: data/pdfs for the journal, data/newsletter/pdfs for the newsletter",
+    )
     parser.add_argument("--force", action="store_true", help="download again files already cached")
     parser.add_argument("--dry-run", action="store_true", help="list what would be downloaded")
     args = parser.parse_args(argv)
+    archive = ARCHIVES[args.publication]
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     counts: Counter[Action] = Counter()
     with make_client() as http:
-        results = fetch_years(
+        results = fetch_issues(
             PoliteClient(http),
-            args.cache,
+            archive,
+            args.cache or archive.default_cache,
             None if args.all else args.years,
             current_year=datetime.now(UTC).year,
             force=args.force,
             dry_run=args.dry_run,
         )
         try:
-            for year, action in results:
-                logger.info("%d: %s", year, action)
+            for issue, action in results:
+                logger.info("%s: %s", issue.slug, action)
                 counts[action] += 1
         except (
             RetriesExhaustedError,

@@ -4,6 +4,7 @@ from conftest import chunk_row, write_jsonl
 from loon_graphrag.index import (
     CHUNK_FIELDS,
     INDEX_ANALYZER,
+    PUBLICATION_FIELD,
     SEARCH_ANALYZER,
     SYNONYM_FILTER,
     bulk_actions,
@@ -19,7 +20,12 @@ SEASONAL = {2018: (range(148, 185),)}
 def test_mapping_is_strict_and_maps_every_chunk_field(embedder):
     mappings = index_body(embedder, [])["mappings"]
     assert mappings["dynamic"] == "strict"
-    assert set(mappings["properties"]) == {*CHUNK_FIELDS, "section", "embedding"}
+    assert set(mappings["properties"]) == {
+        *CHUNK_FIELDS,
+        PUBLICATION_FIELD,
+        "section",
+        "embedding",
+    }
 
 
 def test_mapping_sizes_the_vector_to_the_model_and_names_it(embedder):
@@ -62,8 +68,26 @@ def test_chunk_documents_label_each_chunk_with_its_section(tmp_path):
     ]
     assert documents[0] == {
         **chunk_row("2018-4-p5-0", "Spring report."),
+        "publication": "journal",
         "section": "seasonal_report",
     }
+
+
+def test_newsletter_chunks_keep_their_publication_and_are_never_seasonal_reports(tmp_path):
+    row = {
+        **chunk_row("minnesota-birding-2018-03-p4-0", "Field trip."),
+        "publication": "newsletter",
+    }
+    path = write_jsonl(tmp_path / "minnesota-birding-2018-03.jsonl", [row])
+    [document] = chunk_documents(path, SEASONAL)
+    assert (document["publication"], document["section"]) == ("newsletter", "article")
+
+
+def test_chunk_documents_reject_an_unknown_publication(tmp_path):
+    row = {**chunk_row("a", "x"), "publication": "checklist"}
+    path = write_jsonl(tmp_path / "2018-4.jsonl", [row])
+    with pytest.raises(JsonlFieldError, match="field 'publication'"):
+        list(chunk_documents(path, SEASONAL))
 
 
 def test_chunk_documents_drop_fields_the_mapping_lacks(tmp_path):

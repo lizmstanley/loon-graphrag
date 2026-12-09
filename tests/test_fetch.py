@@ -10,6 +10,9 @@ import pytest
 from loon_graphrag import fetch
 from loon_graphrag.fetch import (
     ISSUES_URL,
+    JOURNAL_ARCHIVE,
+    NEWSLETTER_ARCHIVE,
+    NEWSLETTER_ISSUES_URL,
     USER_AGENT,
     Action,
     FetchAbortedError,
@@ -18,15 +21,16 @@ from loon_graphrag.fetch import (
     ManifestEntry,
     PoliteClient,
     RetriesExhaustedError,
-    fetch_years,
-    listed_years,
+    fetch_issues,
+    listed_issues,
     main,
     make_client,
+    pdf_url,
     read_manifest,
     write_manifest,
-    year_pdf_url,
     year_range,
 )
+from loon_graphrag.issue import Issue, Publication
 
 CURRENT_YEAR = 2026
 PDF = b"%PDF-1.4 journal body"
@@ -41,6 +45,19 @@ ISSUES_HTML = """
 <a href = "pdf/issue/2024-1.pdf">Issue 1</a></fieldset>
 <fieldset><legend><a href = "pdf/2025.pdf#zoom=100">2025</a></legend></fieldset>
 """
+
+NEWSLETTER_HTML = """
+<li><a href="2013-03.pdf">March 2013</a></li>
+<li><a href="2013-11.pdf">November 2013</a></li>
+<li><a href="2024-11.pdf">November 2024</a></li>
+<li><a href="2025-01.pdf">January 2025</a></li>
+<li><a href="2023-13.pdf">A typo</a></li>
+<li><a href="https://moumn.org/checklist.pdf">Checklist</a></li>
+"""
+
+
+def newsletter(year: int, month: int) -> Issue:
+    return Issue(year, month, Publication.NEWSLETTER)
 
 
 class Site:
@@ -87,8 +104,32 @@ def run(site: Site, cache: Path, years, **options) -> tuple[list[tuple[int, Acti
     sleeps: list[float] = []
     with make_client(httpx.MockTransport(site)) as http:
         client = PoliteClient(http, sleep=sleeps.append)
-        results = list(fetch_years(client, cache, years, current_year=CURRENT_YEAR, **options))
+        found = fetch_issues(
+            client, JOURNAL_ARCHIVE, cache, years, current_year=CURRENT_YEAR, **options
+        )
+        results = [(issue.year, action) for issue, action in found]
     return results, sleeps
+
+
+class NewsletterSite:
+    """A fake newsletter archive: the issues page plus a PDF for every listed issue."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if str(request.url) == NEWSLETTER_ISSUES_URL:
+            return httpx.Response(200, text=NEWSLETTER_HTML)
+        return httpx.Response(200, content=PDF)
+
+
+def run_newsletter(cache: Path, years) -> tuple[list[tuple[Issue, Action]], NewsletterSite]:
+    site = NewsletterSite()
+    with make_client(httpx.MockTransport(site)) as http:
+        client = PoliteClient(http, sleep=lambda _: None)
+        found = fetch_issues(client, NEWSLETTER_ARCHIVE, cache, years, current_year=CURRENT_YEAR)
+        return list(found), site
 
 
 def test_downloads_a_year_and_records_it(tmp_path):
@@ -98,7 +139,7 @@ def test_downloads_a_year_and_records_it(tmp_path):
 
     assert results == [(1929, Action.DOWNLOADED)]
     assert (tmp_path / "1929.pdf").read_bytes() == PDF
-    entry = read_manifest(tmp_path)[1929]
+    entry = read_manifest(tmp_path)[Issue(1929)]
     assert (entry.url, entry.status, entry.size, entry.sha256) == (
         "https://moumn.org/loon/pdf/1929.pdf",
         FileStatus.DOWNLOADED,
@@ -172,7 +213,7 @@ def test_unsuccessful_forced_download_keeps_the_cached_file_recorded(tmp_path, s
 
     assert results == [(1929, action)]
     assert (tmp_path / "1929.pdf").read_bytes() == PDF
-    assert read_manifest(tmp_path)[1929].status is FileStatus.DOWNLOADED
+    assert read_manifest(tmp_path)[Issue(1929)].status is FileStatus.DOWNLOADED
 
 
 def test_cached_file_that_changed_size_is_recorded_again(tmp_path):
@@ -182,7 +223,7 @@ def test_cached_file_that_changed_size_is_recorded_again(tmp_path):
 
     run(site, tmp_path, [1929])
 
-    entry = read_manifest(tmp_path)[1929]
+    entry = read_manifest(tmp_path)[Issue(1929)]
     assert entry.sha256 == hashlib.sha256(b"%PDF-a longer file put here by hand").hexdigest()
 
 
@@ -194,21 +235,22 @@ def test_force_downloads_a_cached_file_again(tmp_path):
 
     assert results == [(1929, Action.DOWNLOADED)]
     assert (tmp_path / "1929.pdf").read_bytes() == b"%PDF-new"
-    assert read_manifest(tmp_path)[1929].sha256 == hashlib.sha256(b"%PDF-new").hexdigest()
+    assert read_manifest(tmp_path)[Issue(1929)].sha256 == hashlib.sha256(b"%PDF-new").hexdigest()
 
 
 def test_resume_records_a_finished_file_and_clears_a_cut_off_one(tmp_path):
     (tmp_path / "1929.pdf").write_bytes(PDF)
     (tmp_path / "1930.pdf.part").write_bytes(PDF[:4])
     (tmp_path / "browser.part").write_bytes(b"not ours")
+    (tmp_path / "1930-1.pdf.part").write_bytes(b"not ours either")
     site = Site({1929: ok(), 1930: ok()})
 
     results, _ = run(site, tmp_path, [1929, 1930])
 
     assert results == [(1929, Action.CACHED), (1930, Action.DOWNLOADED)]
     assert site.pdf_years == [1930]
-    assert read_manifest(tmp_path)[1929].sha256 == hashlib.sha256(PDF).hexdigest()
-    assert [p.name for p in tmp_path.glob("*.part")] == ["browser.part"]
+    assert read_manifest(tmp_path)[Issue(1929)].sha256 == hashlib.sha256(PDF).hexdigest()
+    assert sorted(p.name for p in tmp_path.glob("*.part")) == ["1930-1.pdf.part", "browser.part"]
 
 
 def test_year_not_listed_is_missing_without_a_request(tmp_path):
@@ -218,7 +260,7 @@ def test_year_not_listed_is_missing_without_a_request(tmp_path):
 
     assert results == [(1928, Action.MISSING)]
     assert site.pdf_years == []
-    assert read_manifest(tmp_path)[1928].status is FileStatus.MISSING
+    assert read_manifest(tmp_path)[Issue(1928)].status is FileStatus.MISSING
 
 
 def test_listed_year_answering_404_is_missing_and_asked_again_next_run(tmp_path):
@@ -241,14 +283,14 @@ def test_year_recorded_missing_is_downloaded_once_listed(tmp_path):
     results, _ = run(site, tmp_path, [1957])
 
     assert results == [(1957, Action.DOWNLOADED)]
-    assert read_manifest(tmp_path)[1957].status is FileStatus.DOWNLOADED
+    assert read_manifest(tmp_path)[Issue(1957)].status is FileStatus.DOWNLOADED
 
 
 def test_issues_page_listing_no_years_stops_the_run(tmp_path):
     site = Site()
     site.html = "<html>Bandwidth limit exceeded</html>"
 
-    with pytest.raises(IssuesPageError, match="no year PDFs"):
+    with pytest.raises(IssuesPageError, match="no PDFs"):
         run(site, tmp_path, [1929])
 
     assert list(tmp_path.iterdir()) == []
@@ -274,7 +316,7 @@ def test_members_only_years_are_skipped_without_a_request(tmp_path):
         (2026, Action.MEMBERS_ONLY),
     ]
     assert site.pdf_years == [2024]
-    assert set(read_manifest(tmp_path)) == {2024}
+    assert set(read_manifest(tmp_path)) == {Issue(2024)}
 
 
 def test_retries_a_server_error_with_backoff(tmp_path):
@@ -294,7 +336,7 @@ def test_cut_off_download_leaves_no_file_behind(tmp_path):
     assert results == [(1929, Action.FAILED)]
     assert sleeps == [5.0, 10.0, 20.0]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["manifest.json"]
-    assert read_manifest(tmp_path)[1929].status is FileStatus.FAILED
+    assert read_manifest(tmp_path)[Issue(1929)].status is FileStatus.FAILED
 
 
 def test_failed_year_is_tried_again_on_the_next_run(tmp_path):
@@ -347,8 +389,12 @@ def test_issues_page_that_keeps_failing_stops_the_run(tmp_path):
         pytest.raises(RetriesExhaustedError, match=r"\?family=issues"),
     ):
         list(
-            fetch_years(
-                PoliteClient(http, sleep=lambda _: None), tmp_path, [1929], current_year=2026
+            fetch_issues(
+                PoliteClient(http, sleep=lambda _: None),
+                JOURNAL_ARCHIVE,
+                tmp_path,
+                [1929],
+                current_year=2026,
             )
         )
 
@@ -371,8 +417,9 @@ def test_dry_run_downloads_and_records_nothing(tmp_path):
 
 def test_manifest_round_trips(tmp_path):
     entries = {
-        1929: ManifestEntry(year_pdf_url(1929), 1929, FileStatus.DOWNLOADED, 5, "ab", "t"),
-        1928: ManifestEntry(year_pdf_url(1928), 1928, FileStatus.MISSING),
+        Issue(1929): ManifestEntry("u1929", 1929, FileStatus.DOWNLOADED, 5, "ab", "t"),
+        Issue(1928): ManifestEntry("u1928", 1928, FileStatus.MISSING),
+        newsletter(2022, 3): ManifestEntry("u2022-03", 2022, FileStatus.DOWNLOADED, 5, "cd", "t"),
     }
 
     write_manifest(tmp_path, entries)
@@ -380,8 +427,78 @@ def test_manifest_round_trips(tmp_path):
     assert read_manifest(tmp_path) == entries
 
 
-def test_listed_years_reads_whole_year_links_only():
-    assert listed_years(ISSUES_HTML) == [1929, 1930, 1931, 1932, 2024, 2025]
+def test_journal_issues_page_lists_whole_year_links_only():
+    assert listed_issues(JOURNAL_ARCHIVE, ISSUES_HTML) == [
+        Issue(year) for year in (1929, 1930, 1931, 1932, 2024, 2025)
+    ]
+
+
+def test_newsletter_issues_page_lists_its_issue_pdfs_only():
+    assert listed_issues(NEWSLETTER_ARCHIVE, NEWSLETTER_HTML) == [
+        newsletter(2013, 3),
+        newsletter(2013, 11),
+        newsletter(2024, 11),
+        newsletter(2025, 1),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("archive", "issue", "url"),
+    [
+        pytest.param(
+            JOURNAL_ARCHIVE, Issue(1957), "https://moumn.org/loon/pdf/1957.pdf", id="journal"
+        ),
+        pytest.param(
+            NEWSLETTER_ARCHIVE,
+            newsletter(2022, 3),
+            "https://moumn.org/newsletter/issues/2022-03.pdf",
+            id="newsletter",
+        ),
+    ],
+)
+def test_pdf_url(archive, issue, url):
+    assert pdf_url(archive, issue) == url
+
+
+def test_newsletter_fetches_the_listed_public_issues_of_the_years_asked(tmp_path):
+    results, site = run_newsletter(tmp_path, [2013, 2024, 2025])
+
+    assert results == [
+        (newsletter(2013, 3), Action.DOWNLOADED),
+        (newsletter(2013, 11), Action.DOWNLOADED),
+        (newsletter(2024, 11), Action.DOWNLOADED),
+        (newsletter(2025, 1), Action.MEMBERS_ONLY),
+    ]
+    assert [r.url.path for r in site.requests[1:]] == [
+        "/newsletter/issues/2013-03.pdf",
+        "/newsletter/issues/2013-11.pdf",
+        "/newsletter/issues/2024-11.pdf",
+    ]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "manifest.json",
+        "minnesota-birding-2013-03.pdf",
+        "minnesota-birding-2013-11.pdf",
+        "minnesota-birding-2024-11.pdf",
+    ]
+    assert read_manifest(tmp_path)[newsletter(2013, 11)].url == (
+        "https://moumn.org/newsletter/issues/2013-11.pdf"
+    )
+
+
+def test_newsletter_run_clears_only_its_own_cut_off_downloads(tmp_path):
+    (tmp_path / "minnesota-birding-2013-11.pdf.part").write_bytes(PDF[:4])
+    (tmp_path / "1930.pdf.part").write_bytes(PDF[:4])
+
+    run_newsletter(tmp_path, [2012])
+
+    assert [p.name for p in tmp_path.glob("*.part")] == ["1930.pdf.part"]
+
+
+def test_newsletter_year_with_no_listed_issue_fetches_nothing(tmp_path):
+    results, site = run_newsletter(tmp_path, [2012])
+
+    assert results == []
+    assert [str(r.url) for r in site.requests] == [NEWSLETTER_ISSUES_URL]
 
 
 @pytest.mark.parametrize(

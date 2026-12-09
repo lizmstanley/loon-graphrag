@@ -1,6 +1,6 @@
 # loon-graphrag
 
-Hybrid search and a knowledge graph over *The Flicker* (1929-1963) and *The Loon* (1964-present), the journal of the Minnesota Ornithologists' Union.
+Hybrid search and a knowledge graph over *The Flicker* (1929-1963) and *The Loon* (1964-present), the journal of the Minnesota Ornithologists' Union, and *Minnesota Birding* (2013-present), its newsletter.
 
 The journal exists as scanned PDFs with no search. This project extracts layout-aware text from them, indexes it in OpenSearch for keyword and vector search, and maps species, historical bird names, counties, observers, and articles in Neo4j. An MCP server lets an AI assistant search the archive and cite volume and page.
 
@@ -27,6 +27,12 @@ Every PDF extracted, and none failed. Some extracted with gaps:
 
 - *The Flicker* 1929 to 1939: in 25 issues, extraction reads a printed page number on 4 pages or fewer, so almost none of their 848 chunks can be scored against the index. Across the archive, 4,656 chunks have no printed page.
 - 1981 No. 1, 1984 Nos. 2, 3, and 4, 1985 No. 1, 2011 No. 1, and 2023 No. 1: a fifth to two fifths of the pages in each have no chunks. I haven't checked whether those are photo pages or pages whose text Docling misses.
+
+### Newsletter run
+
+*Minnesota Birding* has 67 public issues, March 2013 to November 2024: 908 PDF pages and 4,962 chunks. Every issue extracted, and none failed. The printed page number came from the page on 805 pages, was inferred on 48, and is missing on 55. `loon-tag` put 3,904 species tags on 1,449 chunks; they aren't scored. Some 2014 to 2016 issues have stretches of text whose font encoding shifts each letter, so "the" reads "WKH". That is in the PDFs' text layer, and those stretches don't match a search.
+
+`loon-search-score` now searches the journal only, and its scores move a little. The journal filter makes the vector search a filtered one: with the filter and no newsletter indexed, all 929 questions score hit@1 0.081 (+0.001 against `baseline`), hit@10 0.191 (+0.003), recall@10 0.128 (+0.004), MRR@10 0.113 (+0.005). Indexing the newsletter moves them again, since its documents enter the keyword search's term statistics and the filtered vector search: hit@1 0.085 (+0.005 against `baseline`), hit@10 0.185 (-0.002), recall@10 0.127 (+0.003), MRR@10 0.114 (+0.006).
 
 ### Search
 
@@ -215,25 +221,38 @@ The MOU site runs on shared hosting with bandwidth limits. Fetch only the years 
 
 `data/pdfs/manifest.json` records each year's URL, size, SHA-256, download time, and status (`downloaded`, `missing`, or `failed`).
 
+### Download newsletter PDFs
+
+The MOU publishes *Minnesota Birding* on [moumn.org](https://moumn.org/newsletter/issues/index_99.php), one PDF per issue, about six a year since March 2013. `--publication newsletter` downloads the public issues into `data/newsletter/pdfs/minnesota-birding-<year>-<month>.pdf`:
+
+```sh
+uv run loon-fetch --publication newsletter 2022        # every listed issue of 2022
+uv run loon-fetch --publication newsletter --all       # every public issue, 67 in 2026
+```
+
+The same pacing, members-only window, retries, and manifest apply. A year counts as public by the same rule as the journal, so in 2026 the public issues run through November 2024. Only issues the newsletter page lists are requested; a year with none fetches nothing.
+
 ## Extract text chunks
 
-Extraction reads each whole-year `<year>.pdf` and single-issue `<year>-<issue>.pdf` with Docling's layout model and the PDF's existing text layer. It writes one JSON Lines file per PDF to `data/chunks/<year>.jsonl` or `data/chunks/<year>-<issue>.jsonl`. A folder can hold both kinds; each is extracted, with distinct chunk IDs. Docling is an optional extra, so the default install skips it and its model weights.
+Extraction reads each whole-year `<year>.pdf` and single-issue `<year>-<issue>.pdf` with Docling's layout model and the PDF's existing text layer. It writes one JSON Lines file per PDF to `data/chunks/<year>.jsonl` or `data/chunks/<year>-<issue>.jsonl`. A folder can hold both kinds; each is extracted, with distinct chunk IDs. A newsletter PDF, `minnesota-birding-<year>-<month>.pdf`, writes a chunk file of the same name. Docling is an optional extra, so the default install skips it and its model weights.
 
 ```sh
 uv sync --extra extract
 uv run loon-extract data/pdfs                # or --out <folder>
 uv run loon-extract data/pdfs --force        # extract PDFs that already have a chunk file too
+uv run loon-extract data/newsletter/pdfs --out data/newsletter/chunks
 ```
 
 A PDF whose chunk file already exists is skipped, so a rerun after an interruption picks up where it stopped. The log says how many were skipped. `--force` extracts them again. A PDF Docling can't convert is logged with the reason and gets no chunk file. The run goes on to the next PDF and exits non-zero at the end. The first run downloads Docling's layout and table models. Each chunk is text from one page, in reading order, without the running header or footer:
 
 | Field | Meaning |
 |---|---|
-| `id` | `<file name>-p<pdf page>-<position on page>`, such as `1957-p91-0` or `1957-3-p5-0`; the same on every run |
-| `journal` | *The Flicker* before 1964, *The Loon* from 1964 |
-| `year`, `volume` | volume is the year minus 1928 |
-| `issue` | issue number, or `null` when no page shows it; a combined issue such as Numbers 3, 4 gives its first number |
-| `issue_source` | `file_name`: from `<year>-<issue>.pdf`; `front_matter`: the issue's cover or masthead prints the number; `boundary`: the year's four issues are told apart by their running-header dates and numbered in order; `none` |
+| `id` | `<file name>-p<pdf page>-<position on page>`, such as `1957-p91-0`, `1957-3-p5-0`, or `minnesota-birding-2022-11-p4-0`; the same on every run |
+| `publication` | `journal` or `newsletter` |
+| `journal` | the title cited: *The Flicker* before 1964, *The Loon* from 1964, *Minnesota Birding* for the newsletter |
+| `year`, `volume` | volume is the year minus 1928; `null` for the newsletter, which is cited by month |
+| `issue` | issue number, or `null` when no page shows it; a combined issue such as Numbers 3, 4 gives its first number. For the newsletter, the month in its file name |
+| `issue_source` | `file_name`: from `<year>-<issue>.pdf` or the newsletter's file name; `front_matter`: the issue's cover or masthead prints the number; `boundary`: the year's four issues are told apart by their running-header dates and numbered in order; `none` |
 | `pdf_page` | 1-based page in the PDF |
 | `printed_page` | page number printed on the page, or `null` |
 | `page_source` | `header`: read from the running header or footer; `inferred`: between two header pages that agree; `none` |
@@ -261,13 +280,23 @@ uv run loon-index                       # data/chunks; or loon-index <folder>
 uv run loon-index --model <name>        # another sentence-transformers model
 ```
 
-The first run downloads the model, `BAAI/bge-small-en-v1.5` by default (384 dimensions). `loon-index` creates the `loon-chunks-v1` index behind the `loon-chunks` alias if it is missing, then indexes each chunk under its chunk ID, so a rerun replaces documents in place. It deletes a chunk file's documents whose IDs the file no longer holds, matching on the chunk ID's file-name prefix, so a year file and an issue file of the same year never delete each other's documents. It logs documents per chunk file and section. The index records its model, and `loon-index` stops when `--model` names another one: delete `loon-chunks-v1` and run it again to switch.
+The first run downloads the model, `BAAI/bge-small-en-v1.5` by default (384 dimensions). `loon-index` creates the `loon-chunks-v1` index behind the `loon-chunks` alias if it is missing, then indexes each chunk under its chunk ID, so a rerun replaces documents in place. It deletes a chunk file's documents whose IDs the file no longer holds, matching on the chunk ID's file-name prefix, so a year file, an issue file, and a newsletter file of the same year never delete each other's documents. It logs documents per chunk file and section. The index records its model, and `loon-index` stops when `--model` names another one: delete `loon-chunks-v1` and run it again to switch.
+
+The journal and the newsletter share the one index. Index each chunk folder:
+
+```sh
+uv run loon-index                            # the journal, data/chunks
+uv run loon-index data/newsletter/chunks     # the newsletter
+```
+
+An index built before the newsletter gains the `publication` field on the next `loon-index` run, which sets it to `journal` on every document that lacks it. Nothing is embedded again. A document without the field still counts as the journal.
 
 Each document holds the chunk fields above, plus:
 
 | Field | Meaning |
 |---|---|
-| `section` | `seasonal_report` when the printed page falls in a range `seasonal_report_pages.jsonl` gives for that volume, `article` otherwise, `unknown` with no printed page |
+| `publication` | `journal` or `newsletter`; `journal` for a chunk file extracted before the field existed |
+| `section` | `seasonal_report` when a journal page falls in a range `seasonal_report_pages.jsonl` gives for that volume, `article` otherwise, `unknown` with no printed page. Newsletter pages are never `seasonal_report` |
 | `embedding` | the chunk text's vector, unit length, cosine similarity |
 
 `text` and `heading` match current and historical bird names alike: a search for "Canada Jay" finds "Gray Jay". The names come from `src/loon_graphrag/historical_names.tsv` (see [Build the graph](#build-the-graph)) and from species in `clements.jsonl` whose `alpha` name differs from `bird_name`. Synonyms apply at search time, so a rerun of `loon-index` updates them without reindexing. To see a name's search terms:
@@ -288,9 +317,10 @@ uv sync --extra embed
 uv run loon-search "Roseate Spoonbill Bloomington"
 uv run loon-search "loons nesting on rafts" --years 1964-1990 --section article
 uv run loon-search "Gray Jay" --journal "The Loon" --size 5
+uv run loon-search "Snowy Owl irruption" --publication newsletter
 ```
 
-Each result reads `<rank>. *The Loon* Vol. 90, No. 4 (2018), p. 141 · <section>`, then the heading and up to two passages from the chunk. A chunk whose issue is unknown leaves out `No.`, and one with no printed page cites its PDF page.
+Each result reads `<rank>. *The Loon* Vol. 90, No. 4 (2018), p. 141 · <section>`, then the heading and up to two passages from the chunk. A chunk whose issue is unknown leaves out `No.`, and one with no printed page cites its PDF page. A newsletter result reads `*Minnesota Birding*, November 2022, p. 4`. Search covers both publications unless `--publication` names one.
 
 Each query runs two searches at once and merges them:
 
@@ -315,6 +345,7 @@ A year reaches the next volume because a sighting late in the year can be printe
 |---|---|
 | `--years` | a year or a range, such as `1957` or `1950-1959` |
 | `--journal` | `The Flicker` or `The Loon` |
+| `--publication` | `journal` or `newsletter`; both by default |
 | `--section` | `seasonal_report`, `article`, or `unknown` |
 | `--size` | results to print, 10 by default, at most 100 |
 
@@ -324,7 +355,7 @@ Python code calls `loon_graphrag.search.search(client, embedder, query, filters)
 
 ### Score search
 
-`loon-search-score` builds a fixed set of questions from the reference data, runs each through search, and scores the results against the pages the species index names. [The evaluation design](docs/design/graph-seed-and-eval.md#evaluation-set) has the details.
+`loon-search-score` builds a fixed set of questions from the reference data, runs each through search limited to the journal, and scores the results against the pages the species index names. [The evaluation design](docs/design/graph-seed-and-eval.md#evaluation-set) has the details.
 
 ```sh
 uv sync --extra embed
@@ -389,7 +420,7 @@ Replies are cached in `data/model_cache/` under a hash of the model and the requ
 
 ## Ask a question
 
-`loon-ask` answers a question in plain words from the journal alone, and cites each claim to volume and page:
+`loon-ask` answers a question in plain words from the journal and newsletter alone, and cites each claim to its page:
 
 ```sh
 uv sync --extra embed --extra model     # --extra model only for Claude
@@ -397,7 +428,7 @@ uv run loon-ask "When was the first Lesser Black-backed Gull in Minnesota?"
 uv run loon-ask "Where did Gray Jays nest?" --years 1964-1990 --journal "The Loon" --size 20
 ```
 
-It runs the question through hybrid search, as `loon-search` does, with the same `--years` and `--journal` filters, and sends each result's whole chunk text to the [chosen model](#choose-the-model) under its chunk ID and citation. `--size` is the number of passages, 10 by default. The reply must follow a JSON schema: a list of claims, each a sentence that cites the IDs of the passages that state it. Code checks the reply again: a claim that cites no passage, or cites an ID that wasn't sent, sends the reply back with the reason, up to 3 attempts, as `loon-subjects` does. When the passages don't hold the answer, the reply says so with no claims, and the command prints that instead of an answer. A search with no results asks no model.
+It runs the question through hybrid search, as `loon-search` does, with the same `--years`, `--journal`, and `--publication` filters, and sends each result's whole chunk text to the [chosen model](#choose-the-model) under its chunk ID and citation. `--size` is the number of passages, 10 by default. The reply must follow a JSON schema: a list of claims, each a sentence that cites the IDs of the passages that state it. Code checks the reply again: a claim that cites no passage, or cites an ID that wasn't sent, sends the reply back with the reason, up to 3 attempts, as `loon-subjects` does. When the passages don't hold the answer, the reply says so with no claims, and the command prints that instead of an answer. A search with no results asks no model.
 
 It prints each claim with numbers for its sources, then the numbered citations, in `loon-search`'s form. The log prints the tokens and, for a model with a known price, the cost. Replies are cached in `data/model_cache/` beside `loon-subjects`' replies, keyed the same way, so asking again costs nothing.
 
@@ -405,7 +436,7 @@ Python code calls `loon_graphrag.ask.answer(model, retrieve, question)`, where `
 
 ### Score answers
 
-`loon-ask-score` builds a question set from `article_index.jsonl`, answers each question, and scores the answers:
+`loon-ask-score` builds a question set from `article_index.jsonl`, answers each question from journal passages only, and scores the answers:
 
 ```sh
 uv sync --extra embed --extra model     # --extra model only for Claude
@@ -443,7 +474,10 @@ It prints these for all questions and for each kind, then the tokens and cost, b
 ```sh
 uv run loon-tag                         # data/chunks to data/tags
 uv run loon-tag <folder> --out <folder>
+uv run loon-tag data/newsletter/chunks --out data/newsletter/tags
 ```
+
+Newsletter tags are not scored: the species index covers the journal only.
 
 A name resolves to its current species through:
 
@@ -625,8 +659,8 @@ uv sync --extra embed --extra graph --extra mcp
 
 | Tool | What it returns |
 |---|---|
-| `search_journal` | the best-matching passages for a query, with optional `first_year`, `last_year`, `journal`, `section`, and `size` |
-| `get_page` | the whole text of a printed page by `volume` and `page`, in reading order, or of one passage by the `chunk_id` a search hit carries; `issue` narrows the page in the few volumes that number pages per issue |
+| `search_journal` | the best-matching passages from the journal and newsletter for a query, with optional `first_year`, `last_year`, `journal`, `section`, `publication` (`journal` or `newsletter`), and `size` |
+| `get_page` | the whole text of a printed journal page by `volume` and `page`, in reading order, or of one passage, journal or newsletter, by the `chunk_id` a search hit carries; `issue` narrows the page in the few volumes that number pages per issue |
 | `species_history` | a bird's current name, scientific name, family, and every other name it has had, each with its kind |
 | `species_index_articles` | the articles the published species index lists under any name of a bird, oldest first, with the total count; a name that is no single species, such as "Hummingbird sp.", lists its own |
 

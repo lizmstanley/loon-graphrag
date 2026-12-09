@@ -12,7 +12,7 @@ from loon_graphrag.chunks import (
     split_table,
     table_markdown,
 )
-from loon_graphrag.issue import Issue, IssueSource, PageIssue
+from loon_graphrag.issue import Issue, IssueSource, PageIssue, Publication
 from loon_graphrag.pages import PageSource
 
 HEADING = BlockKind.HEADING
@@ -120,6 +120,26 @@ def test_year_pdf_chunk_takes_its_page_issue_or_none():
         ("2018-p1-0", 1, IssueSource.FRONT_MATTER),
         ("2018-p2-0", None, IssueSource.NONE),
     ]
+
+
+def test_newsletter_chunk_is_cited_by_title_and_month_with_no_volume():
+    pdf = Issue(2022, 11, Publication.NEWSLETTER)
+    [found] = chunk([Page(4, 4, (text("A Snowy Owl."),))], pdf)
+    assert (
+        found.id,
+        found.publication,
+        found.journal,
+        found.year,
+        found.volume,
+        found.issue,
+    ) == (
+        "minnesota-birding-2022-11-p4-0",
+        Publication.NEWSLETTER,
+        "Minnesota Birding",
+        2022,
+        None,
+        11,
+    )
 
 
 def test_year_and_issue_pdf_chunk_ids_differ_for_the_same_page():

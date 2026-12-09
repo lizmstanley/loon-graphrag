@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence, Set
 from dataclasses import dataclass
 from enum import StrEnum
 
-from loon_graphrag.issue import Issue, IssueSource, PageIssue
+from loon_graphrag.issue import Issue, IssueSource, PageIssue, Publication
 from loon_graphrag.pages import (
     PageSource,
     is_running_title,
@@ -55,10 +55,16 @@ class Page:
 
 @dataclass(frozen=True)
 class Chunk:
+    """
+    `journal` is the title the chunk is cited by. A newsletter chunk has no volume, and
+    its `issue` is its month.
+    """
+
     id: str
+    publication: Publication
     journal: str
     year: int
-    volume: int
+    volume: int | None
     issue: int | None
     issue_source: IssueSource
     pdf_page: int
@@ -147,6 +153,7 @@ def chunk_pdf(
         chunks.extend(
             Chunk(
                 id=f"{pdf.slug}-p{page.pdf_page}-{index}",
+                publication=pdf.publication,
                 journal=pdf.journal,
                 year=pdf.year,
                 volume=pdf.volume,

@@ -1,8 +1,10 @@
-"""Hybrid keyword and vector search over the journal chunks, with page citations."""
+"""Hybrid keyword and vector search over the journal and newsletter chunks, with page
+citations."""
 
 from __future__ import annotations
 
 import argparse
+import calendar
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -12,10 +14,11 @@ from loon_graphrag.fetch import year_range
 from loon_graphrag.index import (
     DEFAULT_ALIAS,
     DEFAULT_URL,
+    PUBLICATION_FIELD,
     indexed_model,
     search_pipeline_name,
 )
-from loon_graphrag.issue import FLICKER, LOON
+from loon_graphrag.issue import FLICKER, LOON, Publication
 from loon_graphrag.pages import PageSource
 from loon_graphrag.question_dates import read_dates
 from loon_graphrag.sections import Section
@@ -30,6 +33,7 @@ HIGHLIGHT_START = "**"
 HIGHLIGHT_END = "**"
 FRAGMENT_SEPARATOR = " … "
 RESULT_FIELDS = (
+    PUBLICATION_FIELD,
     "journal",
     "year",
     "volume",
@@ -70,14 +74,17 @@ class SearchFilters:
     years: range | None = None
     journal: str | None = None
     section: Section | None = None
+    publication: Publication | None = None
 
 
 @dataclass(frozen=True)
 class SearchResult:
+    """A newsletter result has no volume, and its `issue` is its month."""
+
     id: str
     journal: str
     year: int
-    volume: int
+    volume: int | None
     issue: int | None
     pdf_page: int
     printed_page: int | None
@@ -86,6 +93,7 @@ class SearchResult:
     heading: str | None
     passage: str
     score: float
+    publication: Publication = Publication.JOURNAL
 
     @property
     def citation(self) -> str:
@@ -99,7 +107,7 @@ class Passage:
     id: str
     journal: str
     year: int
-    volume: int
+    volume: int | None
     issue: int | None
     pdf_page: int
     printed_page: int | None
@@ -107,6 +115,7 @@ class Passage:
     section: Section
     heading: str | None
     text: str
+    publication: Publication = Publication.JOURNAL
 
     @property
     def citation(self) -> str:
@@ -115,10 +124,13 @@ class Passage:
 
 def format_citation(result: SearchResult | Passage) -> str:
     """
-    `*The Loon* Vol. 90, No. 4 (2018), p. 141`, in Markdown. A chunk with no printed
-    page number cites its PDF page instead, and one with no known issue leaves it out.
+    `*The Loon* Vol. 90, No. 4 (2018), p. 141` or `*Minnesota Birding*, November 2022,
+    p. 4`, in Markdown. A chunk with no printed page number cites its PDF page instead,
+    and a journal chunk with no known issue leaves it out.
     """
     page = f"p. {result.printed_page}" if result.printed_page else f"PDF p. {result.pdf_page}"
+    if result.publication is Publication.NEWSLETTER:
+        return f"*{result.journal}*, {calendar.month_name[result.issue]} {result.year}, {page}"
     return cite(result.journal, result.volume, result.issue, result.year, page)
 
 
@@ -181,6 +193,11 @@ def _filter_clauses(filters: SearchFilters) -> list[dict[str, Any]]:
         clauses.append({"term": {"journal": filters.journal}})
     if filters.section is not None:
         clauses.append({"term": {"section": filters.section.value}})
+    if filters.publication is Publication.JOURNAL:
+        newsletter = {"term": {PUBLICATION_FIELD: Publication.NEWSLETTER.value}}
+        clauses.append({"bool": {"must_not": newsletter}})
+    elif filters.publication is not None:
+        clauses.append({"term": {PUBLICATION_FIELD: filters.publication.value}})
     return clauses
 
 
@@ -196,6 +213,7 @@ def _cited_fields(hit: dict[str, Any]) -> dict[str, Any]:
     source = hit["_source"]
     return {
         "id": hit["_id"],
+        "publication": Publication(source.get(PUBLICATION_FIELD, Publication.JOURNAL)),
         "journal": source["journal"],
         "year": source["year"],
         "volume": source["volume"],
@@ -270,7 +288,8 @@ def page_passages(
 ) -> list[Passage]:
     """
     @param issue: only this issue's page, for a volume that numbers pages per issue.
-    @returns every chunk whose printed page is `page` in `volume`, in reading order.
+    @returns every journal chunk whose printed page is `page` in `volume`, in reading
+        order.
     """
     filters = [{"term": {"volume": volume}}, {"term": {"printed_page": page}}]
     if issue is not None:
@@ -319,17 +338,28 @@ def main(argv: Sequence[str] | None = None) -> None:
     from opensearchpy import OpenSearch
 
     parser = argparse.ArgumentParser(
-        prog="loon-search", description="Search the indexed journal chunks."
+        prog="loon-search", description="Search the indexed journal and newsletter chunks."
     )
     parser.add_argument("query", help="words to search for")
     parser.add_argument("--years", type=year_range, help="a year or range: 1957, 1950-1959")
     parser.add_argument("--journal", choices=[FLICKER, LOON])
     parser.add_argument("--section", type=Section, choices=list(Section))
+    parser.add_argument(
+        "--publication",
+        type=Publication,
+        choices=list(Publication),
+        help="only the journal or only the newsletter; both by default",
+    )
     parser.add_argument("--size", type=int, default=DEFAULT_SIZE, help="results to show")
     parser.add_argument("--url", default=DEFAULT_URL, help="OpenSearch URL")
     parser.add_argument("--index", default=DEFAULT_ALIAS, help="index alias")
     args = parser.parse_args(argv)
-    filters = SearchFilters(years=args.years, journal=args.journal, section=args.section)
+    filters = SearchFilters(
+        years=args.years,
+        journal=args.journal,
+        section=args.section,
+        publication=args.publication,
+    )
     try:
         check_input(args.query, filters, args.size)
     except (SearchQueryError, SearchSizeError) as err:

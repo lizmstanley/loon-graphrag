@@ -1,4 +1,4 @@
-"""Answer a question from journal passages, with each claim cited to volume and page."""
+"""Answer a question from journal and newsletter passages, with each claim cited to its page."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from loon_graphrag.embed import Embedder, SentenceTransformerEmbedder
 from loon_graphrag.fetch import year_range
 from loon_graphrag.index import DEFAULT_ALIAS, DEFAULT_URL, indexed_model
-from loon_graphrag.issue import FLICKER, LOON
+from loon_graphrag.issue import FLICKER, LOON, Publication
 from loon_graphrag.model_client import (
     NO_USAGE,
     ModelRequest,
@@ -275,18 +275,24 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     parser = argparse.ArgumentParser(
         prog="loon-ask",
-        description="Answer a question from the journal, citing volume and page.",
+        description="Answer a question from the journal and newsletter, citing each page.",
     )
     parser.add_argument("question", help="a question in plain words")
     parser.add_argument("--years", type=year_range, help="a year or range: 1957, 1950-1959")
     parser.add_argument("--journal", choices=[FLICKER, LOON])
+    parser.add_argument(
+        "--publication",
+        type=Publication,
+        choices=list(Publication),
+        help="only the journal or only the newsletter; both by default",
+    )
     parser.add_argument("--size", type=int, default=DEFAULT_SIZE, help="passages to send")
     add_model_arguments(parser)
     parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE_DIR)
     parser.add_argument("--url", default=DEFAULT_URL, help="OpenSearch URL")
     parser.add_argument("--index", default=DEFAULT_ALIAS, help="index alias")
     args = parser.parse_args(argv)
-    filters = SearchFilters(years=args.years, journal=args.journal)
+    filters = SearchFilters(years=args.years, journal=args.journal, publication=args.publication)
     try:
         check_input(args.question, filters, args.size)
     except (SearchQueryError, SearchSizeError, SearchYearsError) as err:

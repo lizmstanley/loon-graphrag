@@ -22,7 +22,7 @@ $ uv run loon-search "Lesser Black-backed Gull first state record" --size 3
    The 2018 Spring Season 1 March to 31 May 2018
 ```
 
-Search isn't scored yet. [The evaluation design](docs/design/graph-seed-and-eval.md) covers how it will be measured against the index.
+`loon-search-score` scores search against the pages the species index names (see [Score search](#score-search)). There's no archive score yet: the full archive is still being indexed.
 
 ### Species tagging
 
@@ -169,7 +169,45 @@ The `loon-chunks-hybrid` search pipeline merges the two lists with reciprocal ra
 
 A chunk with no printed page number cites its PDF page instead, as in `PDF p. 5`.
 
-Python code calls `loon_graphrag.search.search(client, embedder, query, filters)`, which returns `SearchResult` objects with the citation fields, the passage, and the fused score.
+Python code calls `loon_graphrag.search.search(client, embedder, query, filters)`, which returns `SearchResult` objects with the citation fields, the printed page's `page_source`, the passage, and the fused score.
+
+### Score search
+
+`loon-search-score` builds a fixed set of questions from the reference data, runs each through search, and scores the results against the pages the species index names. [The evaluation design](docs/design/graph-seed-and-eval.md#evaluation-set) has the details.
+
+```sh
+uv sync --extra embed
+uv run loon-search-score                          # data/chunks, data/reference, data/eval
+uv run loon-search-score --label baseline         # save the run as data/eval/runs/baseline.json
+uv run loon-search-score --compare baseline       # print each metric's change since that run
+uv run loon-search-score --regenerate             # build the question set again
+```
+
+There are five kinds of question:
+
+| Kind | Query | Relevant pages |
+|---|---|---|
+| `article` | an `article_index` headline that no other article shares, leaving out the Records Committee proceedings | the article's pages |
+| `species-year` | "Canada Jay 1990" | the species' `species_pages` pages that year |
+| `historical-name` | "Gray Jay 1990", from a renamed or lumped name in `historical_names.tsv`, for years before the change its note gives | the current species' pages that year |
+| `seasonal-report` | "Winter 2017 seasonal report" | the report's pages, in the volume that printed it |
+| `species-season` | "Canada Jay Winter 2017" | the species' pages inside that report |
+
+Index names resolve as tags do. Group headings such as "Duck", names that resolve to no single species, `species_pages` rows with year 0, and seasonal reports with a blank season or a first page of 0 make no questions.
+
+A question is kept only when some chunk in the chunk folder cites each of its relevant pages, by a `header` or `inferred` printed page. In some years the issue start pages in `issue_pages.jsonl` sit several pages off the printed headers, so the chunks decide. Then up to `--per-stratum` questions (20 by default) are drawn per kind and decade, with `--seed`. The set is written to `data/eval/questions.json` with each question's source rows, and later runs reuse it. It is built again with `--regenerate`, or when the chunk files, the seed, or the sample size change. The questions come from the MOU's index, so they stay under `data/`.
+
+Each query takes search's top 10 chunks and collapses them to distinct pages, so three chunks from one page count once. A page is relevant when its volume and printed page are among the question's pages. A chunk with no printed page is never relevant.
+
+| Metric | Meaning |
+|---|---|
+| `hit_at_1`, `hit_at_10` | share of questions with a relevant page first, or anywhere |
+| `recall_at_10` | share of a question's relevant pages found, averaged |
+| `mrr_at_10` | mean of 1 over the rank of the first relevant page, 0 when none |
+
+Each metric is printed for all questions, held-out and tuning years (`tune_years` in `tag_settings.json`), each journal, each kind, and each kind per journal. Then it counts the pages returned by page source (`header`, `inferred`, `none`) and how many were relevant, since an inferred page can be off by one. It also prints the questions left out per kind for a page no chunk cites.
+
+A label is letters, digits, `.`, `_`, and `-`, and a saved run is never overwritten. `--compare` refuses a run made on another question set or with other tuning years, since its numbers aren't comparable. The search runs against the index at `--url` and `--index`, so score after `loon-index` has indexed the chunk folder.
 
 ## Tag species on each chunk
 

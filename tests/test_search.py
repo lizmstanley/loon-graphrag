@@ -1,5 +1,6 @@
 import pytest
 
+from loon_graphrag.pages import PageSource
 from loon_graphrag.search import (
     MAX_SIZE,
     SearchFilters,
@@ -32,6 +33,7 @@ def result(**fields):
         "issue": 4,
         "pdf_page": 12,
         "printed_page": 141,
+        "page_source": PageSource.HEADER,
         "section": Section.ARTICLE,
         "heading": "Notes of Interest",
         "passage": "A Roseate Spoonbill",
@@ -107,12 +109,14 @@ def test_result_from_hit_joins_highlight_fragments():
             "issue": 4,
             "pdf_page": 12,
             "printed_page": 141,
+            "page_source": "inferred",
             "section": "seasonal_report",
             "heading": None,
         },
         "highlight": {"text": ["a **Roseate Spoonbill**", "in **Bloomington**"]},
     }
     assert result_from_hit(hit) == result(
+        page_source=PageSource.INFERRED,
         section=Section.SEASONAL_REPORT,
         heading=None,
         passage="a **Roseate Spoonbill** … in **Bloomington**",

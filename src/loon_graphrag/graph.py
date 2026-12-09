@@ -142,9 +142,12 @@ def page_id(year: int, page: int) -> str:
 
 
 def article_id(year: int, page: int, headline: str) -> str:
-    """Headlines that differ only in case, punctuation, or apostrophes name one article."""
-    slug = _SLUG_SEPARATOR.sub("-", _SLUG_DROP.sub("", headline.casefold())).strip("-")
-    return f"{page_id(year, page)}-{slug}"
+    return f"{page_id(year, page)}-{headline_slug(headline)}"
+
+
+def headline_slug(headline: str) -> str:
+    """Headlines that differ only in case, punctuation, or apostrophes share a slug."""
+    return _SLUG_SEPARATOR.sub("-", _SLUG_DROP.sub("", headline.casefold())).strip("-")
 
 
 def build_seed(reference_dir: Path) -> Seed:

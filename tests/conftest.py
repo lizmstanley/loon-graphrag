@@ -12,8 +12,11 @@ from opensearchpy import OpenSearch
 from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
 from loon_graphrag.index import search_pipeline_name
+from loon_graphrag.issue import journal_name, volume_number
 from loon_graphrag.model_client import ModelReply, ModelRequest, Usage
-from loon_graphrag.sections import SEASONAL_REPORT_PAGES
+from loon_graphrag.pages import PageSource
+from loon_graphrag.search import Passage
+from loon_graphrag.sections import SEASONAL_REPORT_PAGES, Section
 from loon_graphrag.synonyms import CLEMENTS
 
 OPENSEARCH_URL = os.environ.get("OPENSEARCH_URL", "http://localhost:9200")
@@ -95,6 +98,24 @@ AOU_ROWS = [
     aou_row("Quiscalus grackle", "grackle, Quiscalus"),
     aou_row("Common Grackle", "Grackle, Common"),
 ]
+
+
+def make_passage(
+    chunk_id: str, text: str, *, year: int, issue: int, printed_page: int, heading=None
+) -> Passage:
+    return Passage(
+        id=chunk_id,
+        journal=journal_name(year),
+        year=year,
+        volume=volume_number(year),
+        issue=issue,
+        pdf_page=1,
+        printed_page=printed_page,
+        page_source=PageSource.HEADER,
+        section=Section.ARTICLE,
+        heading=heading,
+        text=text,
+    )
 
 
 def chunk_row(chunk_id: str, text: str, *, year=2018, issue=4, printed_page=150) -> dict:

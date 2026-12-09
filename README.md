@@ -6,7 +6,7 @@ The journal exists as scanned PDFs with no search. This project extracts layout-
 
 ## Results so far
 
-These numbers come from the full public archive, 1929 to 2024: 373 PDFs (372 single issues and the whole of 1935), 16,800 PDF pages, and 76,476 chunks. Ground truth is the MOU's published species index, built by hand over decades, which lists the species on each page and the subject species of each article. The Neo4j graph is seeded from the reference data (17,020 pages, 3,672 articles, 375 issues, 87 counties, and 2,487 bird names pointing at 2,304 species; a full load takes about 44 seconds), but holds no chunks yet. The MCP server is built and answers over the full archive.
+These numbers come from the full public archive, 1929 to 2024: 373 PDFs (372 single issues and the whole of 1935), 16,800 PDF pages, and 76,476 chunks. Ground truth is the MOU's published species index, built by hand over decades, which lists the species on each page and the subject species of each article. The Neo4j graph is seeded from the reference data (17,020 pages, 3,672 articles, 375 issues, 87 counties, and 2,487 bird names pointing at 2,304 species; a full load takes about 44 seconds), but holds no chunks yet. `loon-ask` answers questions with cited passages, and the MCP server is built and answers over the full archive.
 
 For the full write-up, see [Making 95 years of The Loon searchable](https://lizstanley.com/blog/searching-the-loon/).
 
@@ -43,6 +43,31 @@ $ uv run loon-search "Lesser Black-backed Gull first state record" --size 3
 The 1984 article on the first state record, which topped this search over the five sample issues, is no longer in the top three over the full archive. With `--size 10` it ranks 8th. The OCR slips in the headings ("BlACK", "KITnWAKE") are in the journal's text layer.
 
 `loon-search-score` scores search against the pages the species index names (see [Score search](#score-search)). It hasn't been run on the full archive yet.
+
+### Answers
+
+`loon-ask` answers from the passages search returns, and cites each claim:
+
+```text
+$ uv run loon-ask "When was the first Lesser Black-backed Gull in Minnesota?"
+Minnesota's first Lesser Black-backed Gull was seen by many observers at Park Point, Duluth on October 19 (in 1985). [1]
+It was recorded only once more in Minnesota, at the Superior Entry on the 23rd. [1]
+
+[1] *The Loon* Vol. 57, No. 2 (1985), p. 87
+```
+
+The 1984 article on that record didn't make the top 10 passages, so the answer rests on the fall season report printed in 1985. That report gives no year for the sighting: the model took 1985 from the citation, and the record is from October 1984.
+
+`loon-ask-score` asks 42 questions built from held-out article headlines (see [Score answers](#score-answers)), 14 of each kind, with `claude-haiku-5-5` and 10 passages per question:
+
+| Questions | Count | Retrieved | Correct | Not found | Claims | Unsupported |
+|---|---:|---:|---:|---:|---:|---:|
+| All | 42 | 0.476 | 0.476 | 13 | 72 | 0.056 |
+| First state records | 14 | 0.786 | 0.786 | 0 | 32 | 0.062 |
+| Nesting | 14 | 0.357 | 0.357 | 4 | 28 | 0.071 |
+| Unusual observations | 14 | 0.286 | 0.286 | 9 | 12 | 0.000 |
+
+Just under half the answers cite the article the question came from. Search is what limits it: the article was among the passages for 20 of the 42 questions, and every one of those answers cites it. Of the other 22, the model said the passages don't answer 13. 4 of the 72 claims weren't supported by the passages they cite, as a second model call judged them. A correct answer must cite the article itself, so an answer from a later note on the same record, like the gull above, counts as wrong. With no cache, the run takes 301,267 input and 19,975 output tokens, about $0.04.
 
 ### Species tagging
 
@@ -85,7 +110,7 @@ The first version did much worse: precision 0.349 over 14 articles, mostly becau
 
 ## Status
 
-Active development: extraction, OpenSearch hybrid search, species tagging, LLM subject detection, search scoring, the Neo4j reference graph, and the MCP server are built, and the full public archive is extracted and indexed. Chunks in the graph are next.
+Active development: extraction, OpenSearch hybrid search, species tagging, LLM subject detection, search scoring, the Neo4j reference graph, answers with citations, and the MCP server are built, and the full public archive is extracted and indexed. Chunks in the graph are next.
 
 A [slide deck](https://lizstanley.com/loon-graphrag/deck/) walks through the project so far: the pipeline, search, species tagging, how it is scored, and the loaded graph. Arrow keys move between slides and `n` shows the speaker notes. Its source is in [docs/deck](docs/deck/index.html). The one journal page it shows in full is from 1930 and in the public domain.
 
@@ -247,6 +272,55 @@ Each query takes search's top 10 chunks and collapses them to distinct pages, so
 Each metric is printed for all questions, held-out and tuning years (`tune_years` in `tag_settings.json`), each journal, each kind, and each kind per journal. Then it counts the pages returned by page source (`header`, `inferred`, `none`) and how many were relevant, since an inferred page can be off by one. It also prints the questions left out per kind for a page no chunk cites.
 
 A label is letters, digits, `.`, `_`, and `-`, and a saved run is never overwritten. `--compare` refuses a run made on another question set or with other tuning years, since its numbers aren't comparable. The search runs against the index at `--url` and `--index`, so score after `loon-index` has indexed the chunk folder.
+
+## Ask a question
+
+`loon-ask` answers a question in plain words from the journal alone, and cites each claim to volume and page:
+
+```sh
+uv sync --extra embed --extra model
+uv run loon-ask "When was the first Lesser Black-backed Gull in Minnesota?"
+uv run loon-ask "Where did Gray Jays nest?" --years 1964-1990 --journal "The Loon" --size 20
+```
+
+It runs the question through hybrid search, as `loon-search` does, with the same `--years` and `--journal` filters, and sends each result's whole chunk text to a Claude model under its chunk ID and citation. `--size` is the number of passages, 10 by default. The reply must follow a JSON schema: a list of claims, each a sentence that cites the IDs of the passages that state it. Code checks the reply again: a claim that cites no passage, or cites an ID that wasn't sent, sends the reply back with the reason, up to 3 attempts, as `loon-subjects` does. When the passages don't hold the answer, the reply says so with no claims, and the command prints that instead of an answer. A search with no results asks no model.
+
+It prints each claim with numbers for its sources, then the numbered citations, in `loon-search`'s form. The log prints the tokens and the cost. `--model` picks the model, `claude-haiku-5-5` by default. Replies are cached in `data/model_cache/` beside `loon-subjects`' replies, keyed the same way, so asking again costs nothing.
+
+Python code calls `loon_graphrag.ask.answer(model, retrieve, question)`, where `retrieve` is any function from the question to passages. Plain hybrid search is one; graph-expanded search can replace it.
+
+### Score answers
+
+`loon-ask-score` builds a question set from `article_index.jsonl`, answers each question, and scores the answers:
+
+```sh
+uv sync --extra embed --extra model
+uv run loon-ask-score                   # data/chunks, data/reference, data/eval
+uv run loon-ask-score --regenerate      # build the question set again
+```
+
+Questions come from articles in held-out years (every year not in `tune_years` in `tag_settings.json`), so prompt changes can't be tuned on them. An article qualifies when the index gives it one species, some chunk cites each of its pages, and its headline states a checkable fact:
+
+| Kind | Headline | Question |
+|---|---|---|
+| `first-state-record` | "Minnesota's First Cassin's Finch", "First State Record Neotropic Cormorant"; not a first for a season, month, age, form, county, or place, nor a first specimen | "When and where was the first Cassin's Finch found in Minnesota?" |
+| `nesting` | names a nest, nesting, breeding, or a brood | "What did The Loon report in 1982 about Northern Hawk Owl nesting in Minnesota?" |
+| `unusual` | names something unusual, rare, early, late, in winter, a record, or a sighting | "What unusual observation of Sprague's Pipit did The Loon report in 1979?" |
+
+Articles that would ask the same question become one. Two from one year, such as two notes on a species nesting, make one question over all their pages. Across years, such as two first records of one species, the earliest stays. Up to `--per-kind` questions (14 by default) are drawn per kind with `--seed`. The set is written to `data/eval/ask_questions.json` and reused until `--regenerate`, or until the seed, the sample size, or the tuning years change. The questions come from the MOU's index, so they stay under `data/`.
+
+Each question gets search's top `--size` passages, 10 by default, with no filters. Then a second model call judges each claim against the passages it cites, and answers only whether they state it.
+
+| Column | Meaning |
+|---|---|
+| `retrieved` | share of questions where search returned a passage from the article |
+| `correct` | share of questions whose answer cites a page of the article |
+| `not found` | questions the answer said the passages don't hold |
+| `failed` | questions with no valid reply after 3 attempts |
+| `claims` | claims in all the answers |
+| `unsupported` | share of judged claims their cited passages don't support |
+
+It prints these for all questions and for each kind, then the tokens and cost, both for this run and with no cache. Each answer, its claims, their citations, and the judge's verdicts go to `data/eval/ask_results.jsonl`.
 
 ## Tag species on each chunk
 

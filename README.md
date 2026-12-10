@@ -32,7 +32,7 @@ Every PDF extracted, and none failed. Some extracted with gaps:
 
 *Minnesota Birding* has 67 public issues, March 2013 to November 2024: 908 PDF pages and 4,962 chunks. Every issue extracted, and none failed. The printed page number came from the page on 805 pages, was inferred on 48, and is missing on 55. `loon-tag` put 3,904 species tags on 1,449 chunks; they aren't scored. Some 2014 to 2016 issues have stretches of text whose font encoding shifts each letter, so "the" reads "WKH". That is in the PDFs' text layer, and those stretches don't match a search.
 
-`loon-search-score` now searches the journal only, and its scores move a little. The journal filter makes the vector search a filtered one: with the filter and no newsletter indexed, all 929 questions score hit@1 0.081 (+0.001 against `baseline`), hit@10 0.191 (+0.003), recall@10 0.128 (+0.004), MRR@10 0.113 (+0.005). Indexing the newsletter moves them again, since its documents enter the keyword search's term statistics and the filtered vector search: hit@1 0.085 (+0.005 against `baseline`), hit@10 0.185 (-0.002), recall@10 0.127 (+0.003), MRR@10 0.114 (+0.006).
+`loon-search-score` now searches the journal only, and its scores move a little. The journal and newsletter share one index, so a journal-only search filters out newsletter documents. That filter sends the vector search down OpenSearch's filtered path, and the newsletter's documents enter the keyword search's term statistics. Against `year-season`, all 929 questions score hit@1 0.397 (+0.011), hit@10 0.790 (-0.003), recall@10 0.546 (-0.002), and MRR@10 0.531 (+0.007). Per kind and journal, hit@10 moves at most 0.029, on *The Flicker*'s articles. The run is saved as `journal-filter`, the one to compare against from here on. Holding the scores exactly would take a second index for the newsletter.
 
 ### Search
 
@@ -113,16 +113,18 @@ It was recorded only once more in Minnesota, at the Superior Entry on the 23rd. 
 
 The 1984 article on that record didn't make the top 10 passages, so the answer rests on the fall season report printed in 1985. That report gives no year for the sighting: the model took 1985 from the citation, and the record is from October 1984.
 
-`loon-ask-score` asks 42 questions built from held-out article headlines (see [Score answers](#score-answers)), 14 of each kind, with `claude-haiku-5-5` and 10 passages per question:
+`loon-ask-score` asks 42 questions built from held-out article headlines (see [Score answers](#score-answers)), 14 of each kind, with `claude-haiku-5-5` and 10 journal passages per question:
 
 | Questions | Count | Retrieved | Correct | Not found | Claims | Unsupported |
 |---|---:|---:|---:|---:|---:|---:|
-| All | 42 | 0.929 | 0.881 | 0 | 121 | 0.083 |
-| First state records | 14 | 0.786 | 0.786 | 0 | 32 | 0.062 |
-| Nesting | 14 | 1.000 | 1.000 | 0 | 58 | 0.086 |
-| Unusual observations | 14 | 1.000 | 0.857 | 0 | 31 | 0.097 |
+| All | 42 | 0.952 | 0.881 | 0 | 130 | 0.069 |
+| First state records | 14 | 0.857 | 0.786 | 0 | 33 | 0.091 |
+| Nesting | 14 | 1.000 | 1.000 | 0 | 60 | 0.067 |
+| Unusual observations | 14 | 1.000 | 0.857 | 0 | 37 | 0.054 |
 
-Most answers cite the article the question came from. The nesting and unusual-observation questions name the year the journal reported it, and search reads that year as a date. Before it did, the article was among the passages for 20 of the 42 questions; now it is for 39. 37 of those 39 answers cite it. The other two, on a Northern Shrike in 1992 and an American Barn Owl in 1960, cite other pages. The first-state-record questions name no year, so their numbers are unchanged. 10 of the 121 claims weren't supported by the passages they cite, as a second model call judged them, up from 4 of 72. A correct answer must cite the article itself, so an answer from a later note on the same record, like the gull above, counts as wrong. With no cache, the run takes 334,896 input and 32,035 output tokens, about $0.05.
+Most answers cite the article the question came from. The nesting and unusual-observation questions name the year the journal reported it, and search reads that year as a date. Before it did, the article was among the passages for 20 of the 42 questions; now it is for 40. 37 of those 40 answers cite it. The other three, on the first Inca Dove, a Northern Shrike in 1992, and an American Barn Owl in 1960, cite other pages. 9 of the 130 claims weren't supported by the passages they cite, as a second model call judged them, against 4 of 72 before search read dates. A correct answer must cite the article itself, so an answer from a later note on the same record, like the gull above, counts as wrong. With no cache, the run takes 341,750 input and 33,546 output tokens, about $0.05.
+
+These numbers are from the run after the newsletter was indexed, with search limited to the journal. Against the run before it, two first-state-record questions changed. The Calliope Hummingbird article now makes the top 10, and its answer cites it. The Inca Dove article still makes the top 10, but the answer now cites another page. Correct stays at 37 of 42; the share of unsupported claims fell from 0.083 to 0.069.
 
 ### Species tagging
 
@@ -454,7 +456,7 @@ Questions come from articles in held-out years (every year not in `tune_years` i
 
 Articles that would ask the same question become one. Two from one year, such as two notes on a species nesting, make one question over all their pages. Across years, such as two first records of one species, the earliest stays. Up to `--per-kind` questions (14 by default) are drawn per kind with `--seed`. The set is written to `data/eval/ask_questions.json` and reused until `--regenerate`, or until the seed, the sample size, or the tuning years change. The questions come from the MOU's index, so they stay under `data/`.
 
-Each question gets search's top `--size` passages, 10 by default, with no filters. Then a second model call judges each claim against the passages it cites, and answers only whether they state it.
+Each question gets search's top `--size` journal passages, 10 by default, with no other filter. Then a second model call judges each claim against the passages it cites, and answers only whether they state it.
 
 | Column | Meaning |
 |---|---|

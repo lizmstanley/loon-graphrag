@@ -360,12 +360,19 @@ def account_document(account: Account) -> Row:
 
 
 def index_accounts(
-    client: OpenSearch, alias: str, reference_dir: Path, embedder: Embedder
+    client: OpenSearch,
+    alias: str,
+    reference_dir: Path,
+    embedder: Embedder,
+    *,
+    skip_indexed: bool = False,
 ) -> Accounts:
     """
     Create or update the index and its search pipeline, index every account, then
     delete the accounts the reference file no longer holds.
 
+    @param skip_indexed: index nothing when the index already holds exactly these
+        accounts' ids.
     @returns the accounts read, with what was left out and removed.
     @raises BulkIndexError: OpenSearch rejected a document.
     """
@@ -375,9 +382,17 @@ def index_accounts(
     ensure_index(client, alias, embedder, synonym_rules(reference_dir))
     ensure_search_pipeline(client, alias)
     documents = [account_document(account) for account in accounts.accounts]
+    ids = [document["id"] for document in documents]
+    if skip_indexed and holds_exactly(client, alias, ACCOUNT_ID_PREFIX, ids):
+        logger.info("%s: every account is already indexed", alias)
+        return accounts
     bulk(client, bulk_actions(alias, documents, embedder), max_retries=3)
-    ids = {"ids": {"values": [document["id"] for document in documents]}}
-    stale = {"bool": {"filter": {"prefix": {"id": ACCOUNT_ID_PREFIX}}, "must_not": ids}}
+    stale = {
+        "bool": {
+            "filter": {"prefix": {"id": ACCOUNT_ID_PREFIX}},
+            "must_not": {"ids": {"values": ids}},
+        }
+    }
     deleted = client.delete_by_query(index=alias, body={"query": stale}, refresh=True)["deleted"]
     if deleted:
         logger.info("%s: deleted %d stale accounts", alias, deleted)
@@ -407,12 +422,18 @@ def index_folder(
     chunk_dir: Path,
     reference_dir: Path,
     embedder: Embedder,
+    *,
+    skip_indexed: bool = False,
 ) -> Iterator[tuple[Path, Counter[Section]]]:
     """
     Create or update the index and its search pipeline, then index every chunk file in
     the folder.
 
-    @returns per chunk file as each one finishes: its path and documents per section.
+    @param skip_indexed: leave out each file whose chunk ids are exactly the ids the index
+        holds for it, so a run after an interruption or with new files embeds only the
+        rest. A file extracted again with the same ids is not indexed again.
+    @returns per chunk file indexed, as each one finishes: its path and documents per
+        section.
     @raises FileNotFoundError: the folder holds no chunk files.
     @raises IssueFileNameError: a chunk file is not named `<year>.jsonl`,
         `<year>-<issue>.jsonl`, or `minnesota-birding-<year>-<month>.jsonl`.
@@ -425,8 +446,28 @@ def index_folder(
     ensure_index(client, alias, embedder, synonym_rules(reference_dir))
     ensure_search_pipeline(client, alias)
     for path, issue in zip(paths, issues, strict=True):
+        if skip_indexed and _is_file_indexed(client, alias, issue, path, seasonal):
+            logger.info("%s: already indexed", path.stem)
+            continue
         yield path, index_chunk_file(client, alias, issue, path, seasonal, embedder)
     client.indices.refresh(index=alias)
+
+
+def _is_file_indexed(
+    client: OpenSearch, alias: str, issue: Issue, path: Path, seasonal: SeasonalPages
+) -> bool:
+    ids = [document["id"] for document in chunk_documents(path, seasonal)]
+    return holds_exactly(client, alias, f"{issue.slug}-p", ids)
+
+
+def holds_exactly(client: OpenSearch, alias: str, prefix: str, ids: Sequence[str]) -> bool:
+    """Whether the documents whose id starts with `prefix` are exactly `ids`."""
+    under_prefix = {"prefix": {"id": prefix}}
+    held = client.count(index=alias, body={"query": under_prefix})["count"]
+    if held != len(ids):
+        return False
+    listed = {"bool": {"filter": [under_prefix, {"ids": {"values": list(ids)}}]}}
+    return client.count(index=alias, body={"query": listed})["count"] == len(ids)
 
 
 def main(argv: Sequence[str] | None = None) -> None:

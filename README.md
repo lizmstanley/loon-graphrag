@@ -4,6 +4,29 @@ Hybrid search and a knowledge graph over *The Flicker* (1929-1963) and *The Loon
 
 The journal exists as scanned PDFs with no search. This project extracts layout-aware text from them, indexes it in OpenSearch for keyword and vector search, and maps species, historical bird names, counties, observers, and articles in Neo4j. An MCP server lets an AI assistant search the archive and cite volume and page.
 
+## Quick start
+
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Docker Desktop](https://www.docker.com/products/docker-desktop/) (on Linux, Docker Engine with the Compose plugin works too). uv installs the right Python for you.
+
+1. Start Docker.
+2. Get the code: `git clone https://github.com/lizmstanley/loon-graphrag.git`, or on the GitHub page choose Code, then Download ZIP, and unzip it.
+3. In a terminal, in the `loon-graphrag` folder, run:
+
+   ```sh
+   uv run --all-extras loon-setup
+   ```
+
+   `--all-extras` installs the packages for extraction, search, the graph, and the MCP server. The first run downloads them, PyTorch among them, which comes to a few GB.
+
+That's it. Setup starts OpenSearch and Neo4j in Docker, downloads the MOU reference data, the bird names, and the last ten public years of the journal and newsletter, extracts the text, indexes it with the seasonal report accounts, and loads the graph. Before it starts, it prints what it still has to download and about how long it will take. The default ten years download about 280 MB and take about 6 hours on a CPU, most of it extracting text from the PDFs, so leave it running. On a 12-core machine with no GPU, one year's journal took 17 minutes to extract and another took an hour.
+
+- `--years 1950-1959` sets up other years. `--all` sets up every public year: about 1.2 GB, and a day and a half on a CPU.
+- Stop it any time with Ctrl-C. Running the same command again picks up where it stopped, and a later run with more years downloads, extracts, and indexes only the new ones.
+- Near the end it asks whether to choose a language model for `loon-ask` (see [Choose the model](#choose-the-model)). That's the only step that can ask for an API key, and only if you say yes. An AI assistant connected over MCP uses its own model, so you can skip this.
+- Last, it prints the config to paste into Claude Code, Claude Desktop, or Cursor, with your folder's path filled in. [Connect an MCP client](#connect-an-mcp-client) has the config for other clients.
+
+The rest of this README covers each step on its own, for when you want to run or change one.
+
 ## Results so far
 
 These numbers come from the full public archive, 1929 to 2024: 373 PDFs (372 single issues and the whole of 1935), 16,800 PDF pages, and 76,476 chunks. Ground truth is the MOU's published species index, built by hand over decades, which lists the species on each page and the subject species of each article. The Neo4j graph is seeded from the reference data (17,020 pages, 3,672 articles, 375 issues, 87 counties, and 2,487 bird names pointing at 2,304 species; a full load takes about 44 seconds), but holds no chunks yet. `loon-ask` answers questions with cited passages, and the MCP server is built and answers over the full archive.
@@ -348,6 +371,8 @@ uv run loon-index --model <name>        # another sentence-transformers model
 ```
 
 The first run downloads the model, `BAAI/bge-small-en-v1.5` by default (384 dimensions). `loon-index` creates the `loon-chunks-v1` index behind the `loon-chunks` alias if it is missing, then indexes each chunk under its chunk ID, so a rerun replaces documents in place. It deletes a chunk file's documents whose IDs the file no longer holds, matching on the chunk ID's file-name prefix, so a year file, an issue file, and a newsletter file of the same year never delete each other's documents. It logs documents per chunk file and section. The index records its model, and `loon-index` stops when `--model` names another one: delete `loon-chunks-v1` and run it again to switch.
+
+`loon-setup` indexes a chunk file only when the index doesn't hold exactly its chunk IDs, and the accounts only when it doesn't hold exactly theirs, so a rerun embeds only what's new. It can't see text that changed under the same IDs, so after `loon-extract --force` or a change to how accounts are read, run `loon-index` (or `loon-index --accounts`) yourself.
 
 The journal and the newsletter share the one index. Index each chunk folder:
 

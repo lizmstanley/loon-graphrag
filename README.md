@@ -211,7 +211,7 @@ The first version did much worse: precision 0.349 over 14 articles, mostly becau
 
 Active development: extraction, OpenSearch hybrid search, species tagging, LLM subject detection, search scoring, the Neo4j reference graph, answers with citations, and the MCP server are built, and the full public archive is extracted and indexed. Chunks in the graph are next.
 
-A [slide deck](https://lizstanley.com/loon-graphrag/deck/) walks through the project so far: the pipeline, search, species tagging, how it is scored, and the loaded graph. Arrow keys move between slides and `n` shows the speaker notes. Its source is in [docs/deck](docs/deck/index.html). The one journal page it shows in full is from 1930 and in the public domain.
+A [slide deck](https://lizstanley.com/loon-graphrag/deck/) walks through the project so far: the pipeline, search and how it is scored, species tagging, the newsletter and seasonal report accounts, the graph, and answers from any AI assistant. Arrow keys move between slides and `n` shows the speaker notes. Its source is in [docs/deck](docs/deck/index.html). The one journal page it shows in full is from 1930 and in the public domain.
 
 ## Data
 

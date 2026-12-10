@@ -110,10 +110,10 @@ x-connector{color:var(--yellow);border-width:3px;}
 <section data-n="1" id="cover" class="cover">
 <h1>Searching Almost 100 Years of The Flicker and The Loon</h1>
 <div class="rule"></div>
-<p class="sub">Hybrid search and a knowledge graph over the journal of the Minnesota Ornithologists’ Union</p>
+<p class="sub">Hybrid search and a knowledge graph over the journal and newsletter of the Minnesota Ornithologists’ Union</p>
 <p class="by">Liz Stanley</p>
 <p class="disclaimer">An independent project, not affiliated with or endorsed by the Minnesota Ornithologists’ Union.</p>
-<aside>Introduce myself: software engineer, birder. This is a personal project to make the journal archive searchable. Extraction, search, species tags, and article subjects cover every public year. Search, species tags, and article subjects are each scored against the MOU’s species index.</aside>
+<aside>Introduce myself: software engineer, birder. This is a personal project to make the journal archive searchable. Extraction, search, species tags, and article subjects cover every public year of the journal, 1929 to 2024, plus the newsletter since 2013. Search, species tags, article subjects, and answers are each scored against the MOU’s species index.</aside>
 </section>
 
 <section data-n="2" id="journal">
@@ -142,7 +142,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <li>Find every page that mentions a species, not only the pages an index lists</li>
 <li>Find a bird under the name the journal printed at the time</li>
 <li>Get every answer with its volume and page, so you can check the source</li>
-<li>Ask questions in plain English <span class="teal">(planned)</span></li>
+<li>Ask questions in plain English, with any AI assistant</li>
 </ul>
 <aside>Example: someone researching a species’ history in Minnesota today has to page through decades of scans.</aside>
 </section>
@@ -171,10 +171,10 @@ x-connector{color:var(--yellow);border-width:3px;}
 <svg class="flowarrow" width="40" height="24" viewBox="0 0 40 24" aria-hidden="true"><line x1="0" y1="12" x2="30" y2="12" stroke="#F5C842" stroke-width="3"/><polygon points="28,4 40,12 28,20" fill="#F5C842"/></svg>
 <div class="step"><p>What each article is about</p></div>
 <svg class="flowarrow" width="40" height="24" viewBox="0 0 40 24" aria-hidden="true"><line x1="0" y1="12" x2="30" y2="12" stroke="#F5C842" stroke-width="3"/><polygon points="28,4 40,12 28,20" fill="#F5C842"/></svg>
-<div class="step plan"><p>Graph (from the index) and questions (planned)</p></div>
+<div class="step plan"><p>Graph and questions</p></div>
 </div>
 <p class="lead">Each step is its own command with files in between, so any step can be rerun on its own. Search and species tagging both read the page text.</p>
-<aside>Solid boxes are built. Extraction, indexing, tagging, and article subjects have run on every public year, 1929 to 2024. Dashed is partly built: the graph is loaded from the species index, and links from the text and the question server are planned.</aside>
+<aside>Solid boxes are built. Extraction, indexing, tagging, and article subjects have run on every public year, 1929 to 2024. Dashed is partly built: questions work through loon-ask and the MCP server, and the graph is loaded from the species index and the seasonal report accounts. Links from the page text into the graph are next.</aside>
 </section>
 
 <section data-n="6" id="extract" class="alt">
@@ -211,16 +211,13 @@ x-connector{color:var(--yellow);border-width:3px;}
 <section data-n="8" id="example" class="alt">
 <h2 class="title">Example Search</h2>
 <div class="code">
-<p class="cmd">$ loon-search "Lesser Black-backed Gull first state record" --size 3</p>
-<p>1. <i>The Loon</i> Vol. 90, No. 4 (2018), p. 161 · seasonal_report</p>
-<p class="hd">   Key to the Seasonal Report</p>
-<p>2. <i>The Loon</i> Vol. 56, No. 4 (1984), p. 240 · article</p>
-<p class="hd">   MINNESOTA'S FIRST LESSER BLACKBACKED GULL: OCTOBER BIRDING, PART II</p>
-<p>3. <i>The Loon</i> Vol. 90, No. 4 (2018), p. 149 · seasonal_report</p>
-<p class="hd">   The 2018 Spring Season 1 March to 31 May 2018</p>
+<p class="cmd">$ loon-search "Lesser Black-backed Gull fall 1984"</p>
+<p>1. <i>The Loon</i> Vol. 57, No. 2 (1985), pp. 86-104, Fall 1984 seasonal report</p>
+<p class="hd">   Lesser Black-backed Gull, Fall 1984: Park Point, Duluth, St. Louis Co.</p>
+<p class="hd">   (one ad.), M.ob. ... First state record (The Loon 56:240-241).</p>
 </div>
-<p class="lead">Over five sample issues. Result 2 is the state’s first record, October 1984. The 2018 hits are a spring report and a first Grant County record.</p>
-<aside>Real output from the five sample issues; the matching passages under each result are trimmed here. Result 3’s passage mentions a Lesser Black-backed Gull at North Ottawa Impoundment, a first record for Grant County.</aside>
+<p class="lead">Over the whole archive. “Fall 1984” is read as a date, not as two words. The top hit is the one species account for that bird in that season’s report.</p>
+<aside>Real output, trimmed. Each species account in a seasonal report is its own passage now, cited to its report, so a species-and-season question lands on the account instead of a 20-page report. The account points back to the 1984 article on the first state record, page 240 of volume 56.</aside>
 </section>
 
 <section data-n="9" id="names">
@@ -292,7 +289,22 @@ x-connector{color:var(--yellow);border-width:3px;}
 <aside>The first version picked 55 subject species for this 1984 article, because it covers more than the gull, while the index lists only the gull. That one article caused most of the wrong picks. The fix ties subjects to each article’s headline and splits notes printed under one heading. Over every public year, 1,570 indexed article start pages are in held-out years: precision 0.87, recall 0.67, F1 0.76. Most of the missed species are in the Records Committee proceedings, where the index lists every species voted on. Without them, recall is 0.82 and F1 0.84. A full run with no cache costs $3.93 with Claude Haiku and took about seven and a half hours.</aside>
 </section>
 
-<section data-n="13" id="graph">
+<section data-n="13" id="searchscore">
+<h2 class="title">Does Search Find the Right Page?</h2>
+<div class="bars">
+<div class="barrow"><p class="lbl">Years as words</p><div class="bar" style="width:214px;background:#E58FB6"></div><p class="val" style="color:#E58FB6">0.19</p></div>
+<div class="barrow"><p class="lbl">Years as dates</p><div class="bar" style="width:882px;background:#F5C842"></div><p class="val accent">0.80</p></div>
+</div>
+<p class="small">Share of held-out questions with a page the index names in the top 10</p>
+<ul class="pts" style="font-size:36px">
+<li>929 questions built from the species index: a species and a year, an old name, a season, an article headline</li>
+<li>Search first read “1990” as a word, so it matched 1980 and page numbers one digit off</li>
+<li>Now a year or season in the question becomes a date filter, with a boost for that year’s volume</li>
+</ul>
+<aside>hit@10 on the 748 held-out questions went from 0.195 to 0.802, and MRR@10 from 0.116 to 0.535. The Loon’s species-and-year questions now find a right page in the top 10 96 percent of the time. The Flicker lags at about a third, mostly because of its page alignment. A bare year like 1990 searches that volume and the next, since a year’s fall and winter reports print the following year.</aside>
+</section>
+
+<section data-n="14" id="graph">
 <h2 class="title">What Is a Graph?</h2>
 <div class="row" style="align-items:center">
 <div class="col">
@@ -300,7 +312,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <li>A graph stores things and how they relate</li>
 <li>Things are <span class="accent">nodes</span> (circles); relationships are <span class="accent">edges</span> (arrows)</li>
 <li>Here: species, names, pages, articles, issues and counties</li>
-<li>Loaded from the species index: 17,020 pages, 3,672 articles, 2,487 bird names; links from the text <span class="teal">(planned)</span></li>
+<li>Loaded from the species index: 17,020 pages, 3,672 articles, 2,487 bird names, plus 59,531 seasonal report accounts; links from the page text <span class="teal">(next)</span></li>
 </ul>
 </div>
 <svg class="gsvg" width="900" height="670" viewBox="0 -30 900 670" aria-label="Example graph: an article about Lesser Black-backed Gull, on page 240, in the 1984 No. 4 issue, in St. Louis County, and the gull in the gull family">
@@ -341,7 +353,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <aside>The example is the 1984 first-record article: it is about the gull, sits on page 240 of the 1984 No. 4 issue, and the bird was in Duluth, St. Louis County. The graph holds structure only. The text stays in the search index, and the two share each passage’s ID.</aside>
 </section>
 
-<section data-n="14" id="jays" class="alt" style="gap:40px">
+<section data-n="15" id="jays" class="alt" style="gap:40px">
 <h2 class="title">One Bird, Two Names, Three Pages</h2>
 <div class="host"><svg class="edges" width="1664" height="580" viewBox="0 0 1664 580" aria-hidden="true"><defs><marker id="tF5C842" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><polygon points="0,0 10,5 0,10" fill="#F5C842"/></marker><marker id="t5FC9D6" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><polygon points="0,0 10,5 0,10" fill="#5FC9D6"/></marker></defs><line x1="520" y1="120" x2="700" y2="200" stroke="#5FC9D6" stroke-width="3" marker-end="url(#t5FC9D6)"/><line x1="520" y1="320" x2="700" y2="240" stroke="#5FC9D6" stroke-width="3" marker-end="url(#t5FC9D6)"/><line x1="520" y1="520" x2="700" y2="520" stroke="#5FC9D6" stroke-width="3" marker-end="url(#t5FC9D6)"/><line x1="1020" y1="220" x2="1200" y2="300" stroke="#F5C842" stroke-width="3" marker-end="url(#tF5C842)"/><line x1="1020" y1="520" x2="1200" y2="340" stroke="#F5C842" stroke-width="3" marker-end="url(#tF5C842)"/></svg>
 <p class="colhead" style="left:0px;top:0px;width:520px">Page</p>
@@ -360,7 +372,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <aside>Real pages from the sample data. The bird was Canada Jay before 1957, Gray Jay from 1957, and Canada Jay again since 2018. Pages point at the name as printed, and the name points at the species, so the journal’s own wording is kept.</aside>
 </section>
 
-<section data-n="15" id="cypher">
+<section data-n="16" id="cypher">
 <h2 class="title">Example Graph Query</h2>
 <div class="code">
 <p class="cm">// Every page that mentions the Canada Jay, under any name</p>
@@ -377,21 +389,32 @@ x-connector{color:var(--yellow);border-width:3px;}
 <aside>Same diagram as the last slide, written as a query. For a non-technical audience this slide can be skipped.</aside>
 </section>
 
-<section data-n="16" id="ask" class="alt">
-<h2 class="title">Asking Questions</h2>
-<ul class="pts">
-<li>An MCP server lets an AI assistant use the search and the graph as tools</li>
-<li>You ask in plain English; it answers from the journal, with volume and page</li>
-<li>You can always open the page and check it yourself</li>
-</ul>
-<div class="card" style="flex:0">
-<p class="teal">“When was a Lesser Black-backed Gull first found in Minnesota?”</p>
-<p>October 1984, at Duluth: <i>The Loon</i> Vol. 56, No. 4 (1984), p. 240.</p>
+<section data-n="17" id="more">
+<h2 class="title">More to Search</h2>
+<div class="row">
+<div class="card"><h3>The newsletter</h3><p><i>Minnesota Birding</i>, 2013 to 2024: 67 issues, 4,962 passages, cited by month and page.</p></div>
+<div class="card"><h3>Species accounts</h3><p>59,531 accounts from the seasonal reports, 1964 to 2024, each its own passage, with observer names and initials removed.</p></div>
+<div class="card"><h3>State checklist</h3><p>The Records Committee’s checklist: 452 species, each with its status, from Regular to Accidental.</p></div>
 </div>
-<aside>The question and answer are an illustration built from the real search result, not a recorded session.</aside>
+<p class="lead">In the graph, each account links to its report, its species, the counties it names, and the articles it cites.</p>
+<aside>The newsletter and the journal share one index; a filter keeps journal-only searches to the journal. With accounts ranked too, species-and-season questions on The Loon find a right page in the top 10 95 percent of the time, up from 84. Article questions lose a little, since accounts crowd some article pages out of the top 10. The checklist status lets the article subject scores flag a “first state record” or “rare” claim that doesn’t fit the bird’s status today.</aside>
 </section>
 
-<section data-n="17" id="arch">
+<section data-n="18" id="ask" class="alt">
+<h2 class="title">Asking Questions</h2>
+<ul class="pts">
+<li><span class="accent">loon-ask</span> answers from the passages search finds, and cites every claim</li>
+<li>Any AI model: Claude, OpenAI, Gemini, or one running on your own computer</li>
+<li>An MCP server lets any AI assistant that supports MCP search the archive and the graph</li>
+</ul>
+<div class="card" style="flex:0">
+<p class="teal">“When was the first Lesser Black-backed Gull in Minnesota?”</p>
+<p>Seen by many observers at Park Point, Duluth on October 19. [1]<br><span class="small">[1] <i>The Loon</i> Vol. 57, No. 2 (1985), p. 87</span></p>
+</div>
+<aside>Real loon-ask output, trimmed. The answer rests on the fall 1984 seasonal report, printed in 1985; the model also wrote “in 1985”, taken from the citation, which is wrong, so that part is cut here. Scored on 42 questions from held-out article headlines: 88 percent of answers cite the article the question came from, and a second model call finds 9 of 130 claims not supported by the passage they cite. The MCP server needs no model or key of its own: the assistant’s own model writes the answer.</aside>
+</section>
+
+<section data-n="19" id="arch">
 <h2 class="title">Under the Hood</h2>
 <svg width="1600" height="470" viewBox="0 0 1600 470" aria-label="Commands and the files each one writes"><defs><marker id="aa" markerWidth="12" markerHeight="12" refX="11" refY="6" orient="auto"><polygon points="0,0 12,6 0,12" fill="#B9C8D4"/></marker></defs><rect x="0" y="20" width="320" height="120" rx="14" fill="#10233A" stroke="#F5C842" stroke-width="2"/><text x="160.0" y="70" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="28" fill="#F5C842">loon-fetch</text><text x="160.0" y="114" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="26" fill="#5FC9D6">PDFs, one per year</text><rect x="426" y="20" width="320" height="120" rx="14" fill="#10233A" stroke="#F5C842" stroke-width="2"/><text x="586.0" y="70" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="28" fill="#F5C842">loon-extract</text><text x="586.0" y="114" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="26" fill="#5FC9D6">page chunks (JSONL)</text><rect x="852" y="20" width="320" height="120" rx="14" fill="#10233A" stroke="#F5C842" stroke-width="2"/><text x="1012.0" y="70" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="28" fill="#F5C842">loon-tag</text><text x="1012.0" y="114" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="26" fill="#5FC9D6">species per chunk</text><rect x="1278" y="20" width="322" height="120" rx="14" fill="#10233A" stroke="#F5C842" stroke-width="2"/><text x="1439.0" y="70" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="28" fill="#F5C842">loon-subjects</text><text x="1439.0" y="114" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="26" fill="#5FC9D6">subjects per article</text><line x1="320" y1="80" x2="422" y2="80" stroke="#B9C8D4" stroke-width="3" marker-end="url(#aa)"/><line x1="746" y1="80" x2="848" y2="80" stroke="#B9C8D4" stroke-width="3" marker-end="url(#aa)"/><line x1="1172" y1="80" x2="1274" y2="80" stroke="#B9C8D4" stroke-width="3" marker-end="url(#aa)"/><rect x="426" y="320" width="320" height="120" rx="14" fill="#10233A" stroke="#F5C842" stroke-width="2"/><text x="586.0" y="370" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="28" fill="#F5C842">loon-index</text><text x="586.0" y="414" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="26" fill="#5FC9D6">OpenSearch</text><rect x="0" y="320" width="320" height="120" rx="14" fill="#10233A" stroke="#F5C842" stroke-width="2"/><text x="160.0" y="370" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="28" fill="#F5C842">loon-search</text><text x="160.0" y="414" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="26" fill="#5FC9D6">ranked passages</text><line x1="586" y1="140" x2="586" y2="316" stroke="#B9C8D4" stroke-width="3" marker-end="url(#aa)"/><line x1="426" y1="380" x2="324" y2="380" stroke="#B9C8D4" stroke-width="3" marker-end="url(#aa)"/><rect x="852" y="320" width="748" height="120" rx="14" fill="#10233A" stroke="#5FC9D6" stroke-width="2" stroke-dasharray="0"/><text x="1226" y="370" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="28" fill="#F5C842">loon-tag-score · loon-subjects-score</text><text x="1226" y="414" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="26" fill="#5FC9D6">precision, recall, F1 against the species index</text><line x1="1012" y1="140" x2="1012" y2="316" stroke="#B9C8D4" stroke-width="3" marker-end="url(#aa)"/><line x1="1439" y1="140" x2="1439" y2="316" stroke="#B9C8D4" stroke-width="3" marker-end="url(#aa)"/><text x="1220" y="240" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="24" fill="#B9C8D4">scored</text><text x="606" y="240" font-family="Inter, Arial, sans-serif" font-size="24" fill="#B9C8D4">embedded</text></svg>
 <ul class="pts" style="font-size:32px">
@@ -402,7 +425,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <aside>Each command is its own step with files in between, so I can rerun one step, or look at its output, without running the rest. Heavy pieces (the layout model, the embedding model, the AI SDK) are optional installs, so the default install stays light. The index records which embedding model built it and refuses another, so search never mixes vectors from two models.</aside>
 </section>
 
-<section data-n="18" id="eval" class="alt">
+<section data-n="20" id="eval" class="alt">
 <h2 class="title">Measuring It Like an Experiment</h2>
 <svg width="1600" height="150" viewBox="0 0 1600 150" aria-label="Years 1929 to 2025: years ending in 4 or 7 are for tuning, the rest are held out"><rect x="40.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="55.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="71.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="86.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="102.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="117.5" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="133.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="148.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="164.0" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="179.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="195.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="210.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="226.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="241.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="257.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="272.5" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="288.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="303.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="319.0" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="334.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="350.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="365.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="381.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="396.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="412.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="427.5" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="443.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="458.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="474.0" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="489.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="505.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="520.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="536.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="551.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="567.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="582.5" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="598.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="613.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="629.0" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="644.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="660.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="675.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="691.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="706.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="722.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="737.5" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="753.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="768.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="784.0" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="799.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="815.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="830.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="846.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="861.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="877.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="892.5" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="908.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="923.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="939.0" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="954.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="970.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="985.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1001.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1016.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1032.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1047.5" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="1063.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1078.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1094.0" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="1109.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1125.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1140.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1156.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1171.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1187.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1202.5" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="1218.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1233.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1249.0" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="1264.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1280.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1295.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1311.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1326.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1342.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1357.5" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="1373.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1388.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1404.0" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="1419.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1435.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1450.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1466.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1481.5" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1497.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><rect x="1512.5" y="20" width="11" height="70" rx="2" fill="#F5C842"/><rect x="1528.0" y="20" width="11" height="70" rx="2" fill="#5FC9D6"/><text x="61.0" y="130" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="26" fill="#B9C8D4">1930</text><text x="371.0" y="130" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="26" fill="#B9C8D4">1950</text><text x="681.0" y="130" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="26" fill="#B9C8D4">1970</text><text x="991.0" y="130" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="26" fill="#B9C8D4">1990</text><text x="1301.0" y="130" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="26" fill="#B9C8D4">2010</text></svg>
 <p class="small"><span class="accent">■</span> Tuning: years ending in 4 or 7 &nbsp;&nbsp; <span class="teal">■</span> Held out: every other year, never seen while tuning</p>
@@ -415,7 +438,7 @@ x-connector{color:var(--yellow);border-width:3px;}
 <aside>Without the guard rule, tuning learned to ignore historical names, because the index leaves out many of the pages that use them. Optimizing a number can make the system worse; the guard keeps it true to what search actually needs. The held-out score is the one I report.</aside>
 </section>
 
-<section data-n="19" id="tradeoffs">
+<section data-n="21" id="tradeoffs">
 <h2 class="title">Design Choices</h2>
 <table class="tbl" style="font-size:28px">
 <tr><th style="width:30%">Choice</th><th style="width:38%">Why</th><th>Tradeoff</th></tr>
@@ -428,19 +451,20 @@ x-connector{color:var(--yellow);border-width:3px;}
 <aside>The first two choices work together: cheap rules find every candidate, and the AI model only judges among them. That keeps the model’s job small and its mistakes checkable against the index.</aside>
 </section>
 
-<section data-n="20" id="next">
+<section data-n="22" id="next">
 <h2 class="title">What’s Next</h2>
 <ul class="pts">
-<li>Improve search on year and season questions: a headline finds its article in the top 10 three times in four, but a species and year almost never does</li>
-<li>Link the graph to the text: species tags, article subjects, counties</li>
-<li>Build the question-answering server</li>
+<li>Link the graph to the page text: species tags, article subjects, counties</li>
+<li>Count every species a Records Committee report reviews as its subject</li>
+<li>Close the gap on <i>The Flicker</i>: page alignment and 1930s OCR</li>
 </ul>
 <aside>Downloads go one file at a time, five seconds apart, to be kind to the MOU’s shared hosting.</aside>
 </section>
-<section data-n="21" id="sources" class="alt">
+<section data-n="23" id="sources" class="alt">
 <h2 class="title">Sources</h2>
 <ul class="pts srcs">
 <li><i>The Flicker</i> and <i>The Loon</i>, published by the Minnesota Ornithologists’ Union: <a href="https://moumn.org/loon/?family=issues">moumn.org/loon</a></li>
+<li><i>Minnesota Birding</i>, the MOU’s newsletter, and the MOU Records Committee’s checklist of Minnesota birds: <a href="https://moumn.org">moumn.org</a></li>
 <li>Scores are measured against the MOU’s published species index</li>
 <li>Journal pages shown in full are from 1930 and in the public domain</li>
 <li>Code: <a href="https://github.com/lizmstanley/loon-graphrag">github.com/lizmstanley/loon-graphrag</a></li>

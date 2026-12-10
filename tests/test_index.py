@@ -2,16 +2,19 @@ import pytest
 from conftest import chunk_row, write_jsonl
 
 from loon_graphrag.index import (
+    ACCOUNT_PROPERTIES,
     CHUNK_FIELDS,
     INDEX_ANALYZER,
     PUBLICATION_FIELD,
     SEARCH_ANALYZER,
     SYNONYM_FILTER,
+    account_document,
     bulk_actions,
     chunk_documents,
     index_body,
 )
 from loon_graphrag.jsonl import JsonlFieldError
+from loon_graphrag.seasonal_accounts import Account, Report
 from loon_graphrag.sections import Section
 
 SEASONAL = {2018: (range(148, 185),)}
@@ -24,6 +27,7 @@ def test_mapping_is_strict_and_maps_every_chunk_field(embedder):
         *CHUNK_FIELDS,
         PUBLICATION_FIELD,
         "section",
+        *ACCOUNT_PROPERTIES,
         "embedding",
     }
 
@@ -133,4 +137,34 @@ def test_bulk_actions_embed_in_batches_and_key_by_chunk_id(embedder):
         "id": "c2",
         "text": "text 2",
         "embedding": embedder.embed(["text 2"])[0],
+    }
+
+
+def test_account_document_cites_its_report_in_the_printing_volume():
+    report = Report("1984-Fall", 1984, "Fall", 1985, 1, 18, 40)
+    account = Account(
+        "account-1984-fall-gull", "Lesser Black-backed Gull", report, "10/19 Dakota.", (), ()
+    )
+    document = account_document(account)
+    assert document == {
+        "id": "account-1984-fall-gull",
+        PUBLICATION_FIELD: "journal",
+        "journal": "The Loon",
+        "year": 1985,
+        "volume": 57,
+        "issue": 1,
+        "pdf_page": None,
+        "printed_page": 18,
+        "page_source": "report",
+        "heading": "Lesser Black-backed Gull",
+        "kind": "account",
+        "text": "Lesser Black-backed Gull, Fall 1984: 10/19 Dakota.",
+        "section": Section.SEASONAL_REPORT.value,
+        "report": "Fall 1984",
+        "last_page": 40,
+    }
+    assert set(document) - {"embedding"} <= set(CHUNK_FIELDS) | {
+        PUBLICATION_FIELD,
+        "section",
+        *ACCOUNT_PROPERTIES,
     }

@@ -60,6 +60,19 @@ def test_species_of_one_state_status_reach_their_articles(driver, seed):
     ]
 
 
+def test_a_current_name_reaches_the_counties_of_its_seasonal_accounts(driver, seed):
+    records, _, _ = driver.execute_query(
+        "MATCH (:Taxon {name: $name})<-[:REFERS_TO]-(:TaxonName)<-[:ABOUT]-(a:SeasonalAccount)"
+        "-[:MENTIONS_COUNTY]->(c:County), (a)-[:IN_REPORT]->(r:SeasonalReport) "
+        "RETURN r.report_id AS report, c.name AS county ORDER BY county",
+        name="Canada Jay",
+    )
+    assert [(r["report"], r["county"]) for r in records] == [
+        ("2017-Winter", "Aitkin"),
+        ("2017-Winter", "Anoka"),
+    ]
+
+
 def test_counts_match_the_seed_and_a_rerun_adds_nothing(driver, seed):
     expected_nodes = {group.label: len(group.rows) for group in seed.nodes}
     expected_relationships = Counter()

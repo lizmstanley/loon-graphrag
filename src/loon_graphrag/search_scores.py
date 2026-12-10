@@ -14,7 +14,7 @@ from loon_graphrag.embed import SentenceTransformerEmbedder
 from loon_graphrag.index import DEFAULT_ALIAS, DEFAULT_URL, indexed_model
 from loon_graphrag.issue import FLICKER, LOON, Publication, journal_name
 from loon_graphrag.pages import PageSource
-from loon_graphrag.search import DEFAULT_SIZE, SearchFilters, SearchResult, search
+from loon_graphrag.search import DEFAULT_SIZE, DocumentKind, SearchFilters, SearchResult, search
 from loon_graphrag.search_questions import (
     DEFAULT_PER_STRATUM,
     DEFAULT_SEED,
@@ -23,7 +23,7 @@ from loon_graphrag.search_questions import (
     QuestionSet,
     load_or_build,
 )
-from loon_graphrag.species_names import load_names
+from loon_graphrag.species_names import NameDictionary, load_names, normalize
 from loon_graphrag.tagging import (
     DEFAULT_CHUNK_DIR,
     DEFAULT_REFERENCE_DIR,
@@ -37,25 +37,45 @@ DEFAULT_EVAL_DIR = Path("data/eval")
 QUESTIONS_FILE = "questions.json"
 RUNS_DIR = "runs"
 TOP = DEFAULT_SIZE
-# The species index the questions come from lists journal pages only.
-JOURNAL_ONLY = SearchFilters(publication=Publication.JOURNAL)
+# The species index the questions come from lists journal pages only, so scores stay on
+# page chunks unless a run asks for accounts too.
+JOURNAL_ONLY = SearchFilters(publication=Publication.JOURNAL, kind=DocumentKind.PAGE)
+WITH_ACCOUNTS = SearchFilters(publication=Publication.JOURNAL)
 METRICS = ("hit_at_1", "hit_at_10", "recall_at_10", "mrr_at_10")
 PROGRESS_EVERY = 100
 _LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 type Searcher = Callable[[str], Sequence[SearchResult]]
+type TaxaOf = Callable[[str], frozenset[str]]
+"""The species a bird name resolves to; none for a name that resolves to no species."""
 
 
 @dataclass(frozen=True)
 class RankedPage:
     """
     One distinct page in a result list. A chunk with no printed page has no page to
-    cite, so `page` is None and it can never be correct.
+    cite, so `page` is None and it can never be correct. An account cites its report's
+    pages, `page` to `last_page`, and `taxa` are the species it is about.
     """
 
     volume: int
     page: int | None
     source: PageSource
+    last_page: int | None = None
+    taxa: frozenset[str] = frozenset()
+
+    def covered(self, volume: int, pages: Set[int], taxa: Set[str]) -> set[int]:
+        """
+        @param taxa: the species the question asks about; none for a question about an
+            article or a whole report.
+        @returns the question's pages this entry cites. An account cites none when the
+            question asks about other species.
+        """
+        if self.page is None or volume != self.volume:
+            return set()
+        if self.source is PageSource.REPORT and taxa and not self.taxa & taxa:
+            return set()
+        return set(range(self.page, (self.last_page or self.page) + 1)) & pages
 
 
 @dataclass(frozen=True)
@@ -63,15 +83,17 @@ class Outcome:
     """
     @param ranked: the first TOP distinct pages search returned, best first.
     @param ranks: 1-based ranks in `ranked` of the relevant pages.
+    @param found: the question's pages the ranked entries cite.
     """
 
     question: Question
     ranked: tuple[RankedPage, ...]
     ranks: tuple[int, ...]
+    found: frozenset[int]
 
     @property
     def recall(self) -> float:
-        return len(self.ranks) / len(self.question.pages)
+        return len(self.found) / len(self.question.pages)
 
     @property
     def reciprocal_rank(self) -> float:
@@ -140,14 +162,24 @@ class RunFileError(ValueError):
         self.path = path
 
 
-def ranked_pages(results: Iterable[SearchResult]) -> tuple[RankedPage, ...]:
+def ranked_pages(
+    results: Iterable[SearchResult], taxa_of: TaxaOf | None = None
+) -> tuple[RankedPage, ...]:
     """
     Results collapsed to distinct pages, so three chunks from one page count once, cut
-    to the first TOP. Chunks with no printed page collapse by PDF page.
+    to the first TOP. Chunks with no printed page collapse by PDF page. Each account
+    stays its own entry, cited by its report's pages, with the species its heading
+    resolves to by `taxa_of`.
     """
     pages: dict[tuple[str, int | str], RankedPage] = {}
     for result in results:
-        if result.printed_page is None or result.page_source is PageSource.NONE:
+        if result.page_source is PageSource.REPORT:
+            key = ("account", result.id)
+            taxa = taxa_of(result.heading or "") if taxa_of else frozenset()
+            page = RankedPage(
+                result.volume, result.printed_page, PageSource.REPORT, result.last_page, taxa
+            )
+        elif result.printed_page is None or result.page_source is PageSource.NONE:
             key = ("pdf", _pdf_page_of(result.id))
             page = RankedPage(result.volume, None, PageSource.NONE)
         else:
@@ -162,15 +194,28 @@ def _pdf_page_of(chunk_id: str) -> str:
     return chunk_id.rpartition("-")[0]
 
 
-def outcome(question: Question, results: Iterable[SearchResult]) -> Outcome:
-    ranked = ranked_pages(results)
+def outcome(
+    question: Question, results: Iterable[SearchResult], taxa_of: TaxaOf | None = None
+) -> Outcome:
+    """
+    @param taxa_of: resolves the species an account is about and a question asks about,
+        so an account counts only for its own species. Without it, any account counts.
+    """
+    ranked = ranked_pages(results, taxa_of)
     relevant = set(question.pages)
-    ranks = tuple(
-        rank
-        for rank, page in enumerate(ranked, start=1)
-        if page.volume == question.volume and page.page in relevant
-    )
-    return Outcome(question, ranked, ranks)
+    names = [row["species"] for row in question.sources if "species" in row]
+    taxa = frozenset().union(*map(taxa_of, names)) if taxa_of else frozenset()
+    covered = [page.covered(question.volume, relevant, taxa) for page in ranked]
+    ranks = tuple(rank for rank, pages in enumerate(covered, start=1) if pages)
+    return Outcome(question, ranked, ranks, frozenset().union(*covered))
+
+
+def name_taxa(dictionary: NameDictionary) -> TaxaOf:
+    def taxa_of(name: str) -> frozenset[str]:
+        entry = dictionary.names.get(normalize(name))
+        return frozenset(entry.species) if entry else frozenset()
+
+    return taxa_of
 
 
 def metrics(outcomes: Sequence[Outcome]) -> Metrics:
@@ -245,10 +290,12 @@ def source_counts(outcomes: Iterable[Outcome]) -> dict[PageSource, SourceCount]:
     return {source: SourceCount(pages[source], relevant[source]) for source in PageSource}
 
 
-def run_questions(questions: Sequence[Question], searcher: Searcher) -> list[Outcome]:
+def run_questions(
+    questions: Sequence[Question], searcher: Searcher, taxa_of: TaxaOf | None = None
+) -> list[Outcome]:
     outcomes: list[Outcome] = []
     for n, question in enumerate(questions, start=1):
-        outcomes.append(outcome(question, searcher(question.query)))
+        outcomes.append(outcome(question, searcher(question.query), taxa_of))
         if n % PROGRESS_EVERY == 0:
             logger.info("Searched %d of %d questions.", n, len(questions))
     return outcomes
@@ -309,7 +356,7 @@ def save_run(path: Path, run: Run, outcomes: Sequence[Outcome], index: str) -> N
             {
                 "query": o.question.query,
                 "ranks": list(o.ranks),
-                "pages": [[p.volume, p.page, p.source.value] for p in o.ranked],
+                "pages": [[p.volume, p.page, p.source.value, p.last_page] for p in o.ranked],
             }
             for o in outcomes
         ],
@@ -373,6 +420,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--regenerate", action="store_true", help="build the question set again")
     parser.add_argument("--label", help="save this run under a label")
     parser.add_argument("--compare", metavar="LABEL", help="compare with a saved run")
+    parser.add_argument(
+        "--accounts",
+        action="store_true",
+        help="rank seasonal report species accounts too; an account is correct when its "
+        "report's pages hold a relevant page and it is about the question's species",
+    )
     parser.add_argument("--url", default=DEFAULT_URL, help="OpenSearch URL")
     parser.add_argument("--index", default=DEFAULT_ALIAS, help="index alias")
     args = parser.parse_args(argv)
@@ -408,9 +461,12 @@ def main(argv: Sequence[str] | None = None) -> None:
             parser.error(str(err))
     client = OpenSearch(hosts=[args.url], timeout=60)
     embedder = SentenceTransformerEmbedder(indexed_model(client, args.index))
+    filters = WITH_ACCOUNTS if args.accounts else JOURNAL_ONLY
+    taxa_of = name_taxa(load_names(args.reference)) if args.accounts else None
     outcomes = run_questions(
         questions.questions,
-        lambda query: search(client, embedder, query, JOURNAL_ONLY, alias=args.index, size=TOP),
+        lambda query: search(client, embedder, query, filters, alias=args.index, size=TOP),
+        taxa_of,
     )
     run = score_run(outcomes, questions.set_id, tune_years, args.label)
     for line in report(run, earlier):

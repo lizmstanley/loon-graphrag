@@ -16,6 +16,7 @@ from loon_graphrag.issue import journal_name, volume_number
 from loon_graphrag.model_client import ModelReply, ModelRequest, Usage
 from loon_graphrag.pages import PageSource
 from loon_graphrag.search import Passage
+from loon_graphrag.seasonal_accounts import SEASONAL_REPORTS
 from loon_graphrag.sections import SEASONAL_REPORT_PAGES, Section
 from loon_graphrag.state_checklist import STATE_CHECKLIST
 from loon_graphrag.synonyms import CLEMENTS
@@ -231,6 +232,20 @@ def county_row(county: str, region: str, half: str, subregion: str, number: str)
     }
 
 
+def account_row(year: int, season: str, species: str, note: str) -> dict:
+    """A row of the seasonal report reference file."""
+    return {
+        "rec_id": 1,
+        "species": species,
+        "hybrid": "",
+        "year": str(year),
+        "season": season,
+        "north": "",
+        "south": "",
+        "note": note,
+    }
+
+
 def issue_row(year: int, *starts: str, last: str) -> dict:
     seasons = ("spring", "summer", "fall", "winter")
     return {"year": str(year), "last": last, **dict(zip(seasons, starts, strict=True))}
@@ -297,6 +312,14 @@ def graph_reference_dir(tmp_path):
         [
             {"year": 2017, "season": "Winter", "issue": 2018, "first": 85, "last": 90},
             {"year": 1989, "season": "", "issue": 1990, "first": 0, "last": 3},
+        ],
+    )
+    write_jsonl(
+        folder / SEASONAL_REPORTS,
+        [
+            account_row(2017, "Winter", "Gray Jay", "Aitkin QRS, Anoka Co. (The Loon 90:46)."),
+            account_row(2017, "Winter", "Mallard", "Ottertail Co. (The Loon 90:300)."),
+            account_row(1960, "Winter", "Mallard", "Before the first account year."),
         ],
     )
     return folder

@@ -46,6 +46,7 @@ from loon_graphrag.model_settings import add_model_arguments, build_client, sett
 from loon_graphrag.search import (
     DEFAULT_SIZE,
     MAX_SIZE,
+    DocumentKind,
     Passage,
     SearchFilters,
     SearchSizeError,
@@ -66,8 +67,9 @@ RESULTS_FILE = "ask_results.jsonl"
 DEFAULT_PER_KIND = 14
 DEFAULT_SEED = 15
 PROGRESS_EVERY = 10
-# The species index the questions come from lists journal pages only.
-JOURNAL_ONLY = SearchFilters(publication=Publication.JOURNAL)
+# The species index the questions come from lists journal pages only, so scores stay on
+# page chunks.
+JOURNAL_ONLY = SearchFilters(publication=Publication.JOURNAL, kind=DocumentKind.PAGE)
 
 _NESTING = re.compile(r"\bnest|\bbreed|\bbrood", re.IGNORECASE)
 _FIRST_STATE = re.compile(

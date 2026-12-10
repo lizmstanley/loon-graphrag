@@ -1,5 +1,5 @@
-"""Hybrid keyword and vector search over the journal and newsletter chunks, with page
-citations."""
+"""Hybrid keyword and vector search over the journal and newsletter chunks and the
+seasonal report species accounts, with page citations."""
 
 from __future__ import annotations
 
@@ -7,11 +7,13 @@ import argparse
 import calendar
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from loon_graphrag.embed import Embedder, SentenceTransformerEmbedder
 from loon_graphrag.fetch import year_range
 from loon_graphrag.index import (
+    ACCOUNT_KIND,
     DEFAULT_ALIAS,
     DEFAULT_URL,
     PUBLICATION_FIELD,
@@ -43,7 +45,16 @@ RESULT_FIELDS = (
     "page_source",
     "section",
     "heading",
+    "report",
+    "last_page",
 )
+
+
+class DocumentKind(StrEnum):
+    """A page chunk from a PDF, or a seasonal report species account."""
+
+    PAGE = "page"
+    ACCOUNT = ACCOUNT_KIND
 
 
 class SearchQueryError(ValueError):
@@ -75,18 +86,23 @@ class SearchFilters:
     journal: str | None = None
     section: Section | None = None
     publication: Publication | None = None
+    kind: DocumentKind | None = None
 
 
 @dataclass(frozen=True)
 class SearchResult:
-    """A newsletter result has no volume, and its `issue` is its month."""
+    """
+    A newsletter result has no volume, and its `issue` is its month. An account has no
+    PDF page; its `report` (`Fall 1984`) is set, and its pages run from its printed
+    page to `last_page`.
+    """
 
     id: str
     journal: str
     year: int
     volume: int | None
     issue: int | None
-    pdf_page: int
+    pdf_page: int | None
     printed_page: int | None
     page_source: PageSource
     section: Section
@@ -94,6 +110,8 @@ class SearchResult:
     passage: str
     score: float
     publication: Publication = Publication.JOURNAL
+    report: str | None = None
+    last_page: int | None = None
 
     @property
     def citation(self) -> str:
@@ -102,20 +120,22 @@ class SearchResult:
 
 @dataclass(frozen=True)
 class Passage:
-    """One chunk's whole text, with the fields its citation needs."""
+    """One chunk's or account's whole text, with the fields its citation needs."""
 
     id: str
     journal: str
     year: int
     volume: int | None
     issue: int | None
-    pdf_page: int
+    pdf_page: int | None
     printed_page: int | None
     page_source: PageSource
     section: Section
     heading: str | None
     text: str
     publication: Publication = Publication.JOURNAL
+    report: str | None = None
+    last_page: int | None = None
 
     @property
     def citation(self) -> str:
@@ -125,9 +145,15 @@ class Passage:
 def format_citation(result: SearchResult | Passage) -> str:
     """
     `*The Loon* Vol. 90, No. 4 (2018), p. 141` or `*Minnesota Birding*, November 2022,
-    p. 4`, in Markdown. A chunk with no printed page number cites its PDF page instead,
-    and a journal chunk with no known issue leaves it out.
+    p. 4`, in Markdown. An account cites its report's pages and season: `*The Loon*
+    Vol. 57, No. 1 (1985), pp. 18-40, Fall 1984 seasonal report`. A chunk with no
+    printed page number cites its PDF page instead, and a journal chunk with no known
+    issue leaves it out.
     """
+    if result.report is not None:
+        pages = f"pp. {result.printed_page}-{result.last_page}"
+        cited = cite(result.journal, result.volume, result.issue, result.year, pages)
+        return f"{cited}, {result.report} seasonal report"
     page = f"p. {result.printed_page}" if result.printed_page else f"PDF p. {result.pdf_page}"
     if result.publication is Publication.NEWSLETTER:
         return f"*{result.journal}*, {calendar.month_name[result.issue]} {result.year}, {page}"
@@ -198,6 +224,11 @@ def _filter_clauses(filters: SearchFilters) -> list[dict[str, Any]]:
         clauses.append({"bool": {"must_not": newsletter}})
     elif filters.publication is not None:
         clauses.append({"term": {PUBLICATION_FIELD: filters.publication.value}})
+    account = {"term": {"kind": ACCOUNT_KIND}}
+    if filters.kind is DocumentKind.ACCOUNT:
+        clauses.append(account)
+    elif filters.kind is DocumentKind.PAGE:
+        clauses.append({"bool": {"must_not": account}})
     return clauses
 
 
@@ -223,6 +254,8 @@ def _cited_fields(hit: dict[str, Any]) -> dict[str, Any]:
         "page_source": PageSource(source["page_source"]),
         "section": Section(source["section"]),
         "heading": source["heading"],
+        "report": source.get("report"),
+        "last_page": source.get("last_page"),
     }
 
 
@@ -289,12 +322,12 @@ def page_passages(
     """
     @param issue: only this issue's page, for a volume that numbers pages per issue.
     @returns every journal chunk whose printed page is `page` in `volume`, in reading
-        order.
+        order. Accounts are left out: they cite their report's first page.
     """
     filters = [{"term": {"volume": volume}}, {"term": {"printed_page": page}}]
     if issue is not None:
         filters.append({"term": {"issue": issue}})
-    query = {"bool": {"filter": filters}}
+    query = {"bool": {"filter": filters, "must_not": {"term": {"kind": ACCOUNT_KIND}}}}
     return sorted(_passages(client, alias, query), key=_reading_order)
 
 
@@ -350,6 +383,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         choices=list(Publication),
         help="only the journal or only the newsletter; both by default",
     )
+    parser.add_argument(
+        "--kind",
+        type=DocumentKind,
+        choices=list(DocumentKind),
+        help="only page chunks or only seasonal report species accounts; both by default",
+    )
     parser.add_argument("--size", type=int, default=DEFAULT_SIZE, help="results to show")
     parser.add_argument("--url", default=DEFAULT_URL, help="OpenSearch URL")
     parser.add_argument("--index", default=DEFAULT_ALIAS, help="index alias")
@@ -359,6 +398,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         journal=args.journal,
         section=args.section,
         publication=args.publication,
+        kind=args.kind,
     )
     try:
         check_input(args.query, filters, args.size)

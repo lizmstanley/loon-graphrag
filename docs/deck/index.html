@@ -460,7 +460,23 @@ x-connector{color:var(--yellow);border-width:3px;}
 </ul>
 <aside>Downloads go one file at a time, five seconds apart, to be kind to the MOU’s shared hosting.</aside>
 </section>
-<section data-n="23" id="sources" class="alt">
+<section data-n="23" id="try" class="alt">
+<h2 class="title">Try It Yourself</h2>
+<div class="code">
+<p class="cm"># needs uv and Docker, nothing else</p>
+<p class="cmd">$ git clone https://github.com/lizmstanley/loon-graphrag.git</p>
+<p class="cmd">$ uv run --all-extras loon-setup</p>
+<p class="cmd">$ uv run loon-search "Canada Jay" --years 2015-2024</p>
+</div>
+<ul class="pts" style="font-size:34px">
+<li>One command starts the services, downloads, extracts, indexes, and loads the graph</li>
+<li>Default: the last ten public years, about 280 MB and 6 hours on a CPU</li>
+<li><span class="accent">--years</span> picks other years; <span class="accent">--all</span> takes every public year</li>
+<li>Stop any time; running it again picks up where it stopped</li>
+</ul>
+<aside>Before it starts, setup prints what it still has to download and about how long it will take. Nearly all the time is extracting text from the PDFs. At the end it offers to set up a model for loon-ask and prints the MCP config for Claude Code, Claude Desktop, or Cursor with your folder filled in.</aside>
+</section>
+<section data-n="24" id="sources">
 <h2 class="title">Sources</h2>
 <ul class="pts srcs">
 <li><i>The Flicker</i> and <i>The Loon</i>, published by the Minnesota Ornithologists’ Union: <a href="https://moumn.org/loon/?family=issues">moumn.org/loon</a></li>

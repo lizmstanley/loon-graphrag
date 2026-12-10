@@ -1,4 +1,4 @@
-"""Extract journal PDFs into JSON Lines files of cited chunks with Docling."""
+"""Extract journal and newsletter PDFs into JSON Lines files of cited chunks with Docling."""
 
 from __future__ import annotations
 
@@ -62,11 +62,12 @@ def extract_folder(
     pdf_dir: Path, out_dir: Path, *, is_forced: bool = False
 ) -> Iterator[Extracted | ExtractFailed]:
     """
-    Extract every `<year>.pdf` and `<year>-<issue>.pdf` in a folder, writing a
-    `<year>.jsonl` or `<year>-<issue>.jsonl` for each. A PDF whose chunk file exists is
-    skipped, so a rerun after an interruption picks up where it stopped.
+    Extract every `<year>.pdf`, `<year>-<issue>.pdf`, and
+    `minnesota-birding-<year>-<month>.pdf` in a folder, writing a chunk file of the same
+    name for each. A PDF whose chunk file exists is skipped, so a rerun after an
+    interruption picks up where it stopped.
 
-    @param pdf_dir: folder of journal PDFs.
+    @param pdf_dir: folder of journal or newsletter PDFs.
     @param out_dir: folder for the JSON Lines files; created if missing.
     @param is_forced: extract every PDF, even one whose chunk file exists.
     @returns per PDF as each one finishes: its output, or why Docling failed on it.
@@ -215,10 +216,13 @@ def _write_jsonl(path: Path, chunks: Sequence[Chunk]) -> None:
 
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        prog="loon-extract", description="Extract journal PDFs into cited text chunks."
+        prog="loon-extract",
+        description="Extract journal or newsletter PDFs into cited text chunks.",
     )
     parser.add_argument(
-        "pdf_dir", type=Path, help="folder of <year>.pdf and <year>-<issue>.pdf files"
+        "pdf_dir",
+        type=Path,
+        help="folder of <year>.pdf, <year>-<issue>.pdf, or minnesota-birding-<year>-<month>.pdf",
     )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT_DIR, help="output folder")
     parser.add_argument(

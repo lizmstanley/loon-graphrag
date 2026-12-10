@@ -300,6 +300,27 @@ def test_tag_folder_tags_a_year_file_and_keeps_a_missing_issue(tmp_path, diction
     ]
 
 
+def test_tag_folder_tags_a_newsletter_file_with_no_volume(tmp_path, dictionary):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    row = {
+        **chunk_row("minnesota-birding-2022-11-p4-0", "A Merlin.", year=2022, issue=11),
+        "publication": "newsletter",
+        "journal": "Minnesota Birding",
+        "volume": None,
+    }
+    write_jsonl(chunk_dir / "minnesota-birding-2022-11.jsonl", [row])
+    out = tmp_path / "tags"
+    results = list(tag_folder(chunk_dir, out, dictionary, settings()))
+    [tagged] = [json.loads(line) for line in results[0][0].read_text().splitlines()]
+    assert results == [(out / "minnesota-birding-2022-11.jsonl", 1, 1)]
+    assert (tagged["volume"], tagged["issue"], tagged["species"][0]["species"]) == (
+        None,
+        11,
+        "Merlin",
+    )
+
+
 def test_tag_folder_refuses_to_write_over_the_chunk_files(tmp_path, dictionary):
     write_jsonl(tmp_path / "1984-4.jsonl", [chunk_row("1984-4-p1-0", "A Merlin.", year=1984)])
     with pytest.raises(SameFolderError):

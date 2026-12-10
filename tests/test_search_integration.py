@@ -6,17 +6,27 @@ import pytest
 from conftest import chunk_row, write_jsonl
 
 from loon_graphrag.index import index_folder, indexed_model
+from loon_graphrag.issue import Publication
 from loon_graphrag.search import SearchFilters, page_passages, passage, search
 from loon_graphrag.sections import Section
 
 SPOONBILL = "A Roseate Spoonbill fed in a pond in Bloomington."
 GRAY_JAY = "A Gray Jay took suet at a feeder near Ely."
+NEWSLETTER_ID = "minnesota-birding-2018-03-p4-0"
 CHUNKS = [
     chunk_row("2018-4-p10-0", SPOONBILL, printed_page=150),
     chunk_row("2018-4-p2-0", GRAY_JAY, printed_page=120),
     {
         **chunk_row("1957-3-p4-0", "Loons nested on Koochiching lakes.", year=1957, issue=3),
         "journal": "The Flicker",
+    },
+    {
+        **chunk_row(
+            NEWSLETTER_ID, "A Snowy Owl hunted the Duluth harbor.", issue=3, printed_page=150
+        ),
+        "publication": "newsletter",
+        "journal": "Minnesota Birding",
+        "volume": None,
     },
 ]
 RRF_RANK_CONSTANT = 60
@@ -27,7 +37,8 @@ def indexed(client, alias, tmp_path, reference_dir, embedder):
     chunk_dir = tmp_path / "chunks"
     chunk_dir.mkdir()
     write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS[:2])
-    write_jsonl(chunk_dir / "1957-3.jsonl", CHUNKS[2:])
+    write_jsonl(chunk_dir / "1957-3.jsonl", CHUNKS[2:3])
+    write_jsonl(chunk_dir / "minnesota-birding-2018-03.jsonl", CHUNKS[3:])
     for _ in index_folder(client, alias, chunk_dir, reference_dir, embedder):
         pass
     return alias
@@ -62,6 +73,13 @@ def test_result_carries_its_citation(client, indexed, embedder):
     assert top.section is Section.ARTICLE
 
 
+def test_newsletter_result_carries_its_citation(client, indexed, embedder):
+    [top, *_] = search(client, embedder, "Snowy Owl harbor", alias=indexed)
+    assert (top.id, top.publication) == (NEWSLETTER_ID, Publication.NEWSLETTER)
+    assert top.citation == "*Minnesota Birding*, March 2018, p. 150"
+    assert top.section is Section.ARTICLE
+
+
 @pytest.mark.parametrize(
     ("filters", "expected"),
     [
@@ -71,6 +89,16 @@ def test_result_carries_its_citation(client, indexed, embedder):
         ),
         pytest.param(
             SearchFilters(section=Section.SEASONAL_REPORT), ["2018-4-p10-0"], id="section"
+        ),
+        pytest.param(
+            SearchFilters(publication=Publication.JOURNAL),
+            ["1957-3-p4-0", "2018-4-p10-0", "2018-4-p2-0"],
+            id="journal-publication",
+        ),
+        pytest.param(
+            SearchFilters(publication=Publication.NEWSLETTER),
+            [NEWSLETTER_ID],
+            id="newsletter-publication",
         ),
     ],
 )

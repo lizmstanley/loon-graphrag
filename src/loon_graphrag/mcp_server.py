@@ -1,5 +1,6 @@
-"""A local Model Context Protocol server over stdio: search the journal, fetch a cited
-page, and look up a species' names and the species index's articles about it."""
+"""A local Model Context Protocol server over stdio: search the journal and newsletter,
+fetch a cited page, and look up a species' names and the species index's articles about
+it."""
 
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from loon_graphrag import graph, index
 from loon_graphrag.embed import EmbedDependencyError, Embedder, SentenceTransformerEmbedder
-from loon_graphrag.issue import FIRST_VOLUME_YEAR
+from loon_graphrag.issue import FIRST_VOLUME_YEAR, Publication
 from loon_graphrag.search import (
     DEFAULT_SIZE,
     MAX_SIZE,
@@ -52,9 +53,10 @@ SERVER_NAME = "loon-graphrag"
 GRAPH_RETRY_SECONDS = 2.0
 INSTRUCTIONS = """\
 The archive of The Flicker (1929-1963) and The Loon (1964-present), the journal of the
-Minnesota Ornithologists' Union. Cite every claim with the citation a result carries.
-Search finds current and historical bird names alike. Species tools read the bird
-name graph and the journal's published species index; they need Neo4j running.\
+Minnesota Ornithologists' Union, and of Minnesota Birding (2013-present), its newsletter.
+Cite every claim with the citation a result carries. Search finds current and historical
+bird names alike. Species tools read the bird name graph and the journal's published
+species index; they need Neo4j running.\
 """
 
 type Journal = Literal["The Flicker", "The Loon"]
@@ -79,9 +81,10 @@ class Graph(Protocol):
 class SearchHit(BaseModel):
     citation: str
     chunk_id: str
+    publication: str
     journal: str
     year: int
-    volume: int
+    volume: int | None
     issue: int | None
     printed_page: int | None
     pdf_page: int
@@ -93,9 +96,10 @@ class SearchHit(BaseModel):
 class PageText(BaseModel):
     citation: str
     chunk_id: str
+    publication: str
     journal: str
     year: int
-    volume: int
+    volume: int | None
     issue: int | None
     printed_page: int | None
     pdf_page: int
@@ -175,13 +179,16 @@ def create_server(archive: Archive, species_graph: Graph) -> MCPServer:
         last_year: Annotated[int | None, Field(ge=FIRST_VOLUME_YEAR)] = None,
         journal: Journal | None = None,
         section: Section | None = None,
+        publication: Publication | None = None,
         size: Annotated[int, Field(ge=1, le=MAX_SIZE)] = DEFAULT_SIZE,
     ) -> list[SearchHit]:
         """
-        Search the journal's text by keyword and meaning together, best match first.
-        Each hit carries its citation and up to two passages, matched words in **bold**.
+        Search the journal's and the newsletter's text by keyword and meaning together,
+        best match first; `publication` limits it to one. Each hit carries its citation
+        and up to two passages, matched words in **bold**. A newsletter hit has no
+        volume, and its issue is its month.
         """
-        filters = SearchFilters(_years(first_year, last_year), journal, section)
+        filters = SearchFilters(_years(first_year, last_year), journal, section, publication)
         try:
             results = archive.search(query, filters, size)
         except (SearchQueryError, SearchYearsError, EmbedDependencyError) as err:
@@ -196,9 +203,10 @@ def create_server(archive: Archive, species_graph: Graph) -> MCPServer:
         chunk_id: Annotated[str | None, Field(min_length=1)] = None,
     ) -> list[PageText]:
         """
-        The whole text of a cited page, by volume and printed page, in reading order;
-        or of one passage, by the chunk_id a search hit carries. A few volumes number
-        pages from 1 in each issue, so give the issue to get only its page.
+        The whole text of a cited journal page, by volume and printed page, in reading
+        order; or of one passage, journal or newsletter, by the chunk_id a search hit
+        carries. A few volumes number pages from 1 in each issue, so give the issue to
+        get only its page.
         """
         if chunk_id is not None and volume is None and page is None and issue is None:
             found = archive.passage(chunk_id)
@@ -273,6 +281,7 @@ def _hit(result: SearchResult) -> SearchHit:
     return SearchHit(
         citation=result.citation,
         chunk_id=result.id,
+        publication=result.publication.value,
         journal=result.journal,
         year=result.year,
         volume=result.volume,
@@ -289,6 +298,7 @@ def _page_text(found: Passage) -> PageText:
     return PageText(
         citation=found.citation,
         chunk_id=found.id,
+        publication=found.publication.value,
         journal=found.journal,
         year=found.year,
         volume=found.volume,

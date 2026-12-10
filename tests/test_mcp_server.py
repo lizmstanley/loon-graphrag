@@ -9,6 +9,7 @@ pytest.importorskip("mcp")
 
 from mcp import Client  # noqa: E402
 
+from loon_graphrag.issue import Publication  # noqa: E402
 from loon_graphrag.mcp_server import create_server  # noqa: E402
 from loon_graphrag.pages import PageSource  # noqa: E402
 from loon_graphrag.search import Passage, SearchResult, check_input  # noqa: E402
@@ -62,10 +63,13 @@ SAX_ZIM = IndexedArticle(
 class FakeArchive:
     calls: list[tuple] = field(default_factory=list)
     passages: tuple[Passage, ...] = ()
+    results: tuple[SearchResult, ...] = ()
 
     def search(self, query, filters, size):
         self.calls.append((query, filters, size))
         check_input(query, filters, size)
+        if self.results:
+            return list(self.results)
         return [SearchResult(id="2018-2-p7-0", **CITED, passage="**Gray** **Jay**", score=0.03)]
 
     def page(self, volume, page, issue):
@@ -139,6 +143,28 @@ def test_search_passes_years_journal_section_and_size():
         CITATION,
         "2018-2-p7-0",
         "**Gray** **Jay**",
+    )
+
+
+def test_search_limits_to_one_publication_and_returns_newsletter_hits():
+    snowy_owl = SearchResult(
+        id="minnesota-birding-2022-11-p6-0",
+        **{**CITED, "journal": "Minnesota Birding", "year": 2022, "volume": None, "issue": 11},
+        passage="a **Snowy Owl**",
+        score=0.02,
+        publication=Publication.NEWSLETTER,
+    )
+    archive = FakeArchive(results=(snowy_owl,))
+    arguments = {"query": "Snowy Owl", "publication": "newsletter"}
+    result = call(archive, FakeGraph(), "search_journal", arguments)
+    [(_, filters, _)] = archive.calls
+    assert filters.publication is Publication.NEWSLETTER
+    [hit] = result.structured_content["result"]
+    assert (hit["citation"], hit["publication"], hit["volume"], hit["issue"]) == (
+        "*Minnesota Birding*, November 2022, p. 45",
+        "newsletter",
+        None,
+        11,
     )
 
 

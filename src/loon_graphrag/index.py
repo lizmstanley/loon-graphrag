@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from loon_graphrag.embed import DEFAULT_MODEL, Embedder, SentenceTransformerEmbedder
-from loon_graphrag.issue import Issue, issue_from_path
+from loon_graphrag.issue import Issue, Publication, issue_from_path
 from loon_graphrag.jsonl import JsonlFieldError, Row, field, optional_field, read_rows
 from loon_graphrag.sections import SeasonalPages, Section, load_seasonal_pages, section_of
 from loon_graphrag.synonyms import synonym_rules
@@ -30,6 +30,7 @@ EMBED_BATCH = 64
 SYNONYM_FILTER = "bird_names"
 INDEX_ANALYZER = "journal_text"
 SEARCH_ANALYZER = "journal_search"
+PUBLICATION_FIELD = "publication"
 CHUNK_FIELDS = (
     "id",
     "journal",
@@ -111,6 +112,7 @@ def _mappings(embedder: Embedder) -> dict[str, Any]:
         "_meta": {"embedding_model": embedder.model_name},
         "properties": {
             "id": keyword,
+            PUBLICATION_FIELD: keyword,
             "journal": keyword,
             "year": integer,
             "volume": integer,
@@ -137,7 +139,7 @@ def ensure_index(
 ) -> None:
     """
     Create the index behind the alias when it is missing. When it exists, bring its
-    synonym list up to date.
+    synonym list and publication field up to date.
 
     @raises IndexModelError: the index holds vectors from another model or of another size.
     """
@@ -158,6 +160,34 @@ def ensure_index(
     if settings["analysis"]["filter"][SYNONYM_FILTER]["synonyms"] != list(synonyms):
         _replace_synonyms(client, index, synonyms)
         logger.info("%s: updated %d synonym rules", index, len(synonyms))
+    if PUBLICATION_FIELD not in mapping["mappings"]["properties"]:
+        _add_publication(client, index)
+
+
+def _add_publication(client: OpenSearch, index: str) -> None:
+    """
+    An index built before the newsletter holds only journal documents. Adding a field
+    needs no reindex, and the update keeps each document's vector, so nothing is
+    embedded again. A document the update misses, as after an interruption, still reads
+    as the journal: search's journal filter excludes the newsletter instead of matching
+    the journal.
+    """
+    client.indices.put_mapping(
+        index=index, body={"properties": {PUBLICATION_FIELD: {"type": "keyword"}}}
+    )
+    unset = {"bool": {"must_not": {"exists": {"field": PUBLICATION_FIELD}}}}
+    script = {
+        "source": f"ctx._source.{PUBLICATION_FIELD} = params.publication",
+        "params": {"publication": Publication.JOURNAL.value},
+    }
+    updated = client.update_by_query(
+        index=index,
+        body={"query": unset, "script": script},
+        conflicts="proceed",
+        refresh=True,
+        request_timeout=3600,
+    )["updated"]
+    logger.info("%s: set publication on %d journal documents", index, updated)
 
 
 def indexed_model(client: OpenSearch, alias: str) -> str:
@@ -199,10 +229,14 @@ def ensure_search_pipeline(client: OpenSearch, alias: str) -> None:
 
 def chunk_documents(path: Path, seasonal: SeasonalPages) -> Iterator[Row]:
     """
+    A chunk file extracted before the newsletter has no publication field; its chunks
+    are the journal's. The newsletter has no seasonal reports, so its pages are never
+    labeled as one.
+
     @param path: a chunk file written by `loon-extract`.
-    @returns each chunk's fields plus its section label.
-    @raises JsonlFieldError: a chunk lacks a field, its text is blank, or its year or
-        printed page is not an integer.
+    @returns each chunk's fields plus its publication and section label.
+    @raises JsonlFieldError: a chunk lacks a field, its text is blank, its year or
+        printed page is not an integer, or its publication is not one this tool knows.
     """
     for line, row in read_rows(path):
         missing = [name for name in CHUNK_FIELDS if name not in row]
@@ -210,10 +244,23 @@ def chunk_documents(path: Path, seasonal: SeasonalPages) -> Iterator[Row]:
             raise JsonlFieldError(path, line, missing[0])
         if not field(path, line, row, "text", str).strip():
             raise JsonlFieldError(path, line, "text")
+        publication = _publication(path, line, row)
         year = field(path, line, row, "year", int)
         printed_page = optional_field(path, line, row, "printed_page", int)
-        section = section_of(year, printed_page, seasonal)
-        yield {**{name: row[name] for name in CHUNK_FIELDS}, "section": section.value}
+        reports = seasonal if publication is Publication.JOURNAL else {}
+        yield {
+            **{name: row[name] for name in CHUNK_FIELDS},
+            PUBLICATION_FIELD: publication.value,
+            "section": section_of(year, printed_page, reports).value,
+        }
+
+
+def _publication(path: Path, line: int, row: Row) -> Publication:
+    value = optional_field(path, line, row, PUBLICATION_FIELD, str) or Publication.JOURNAL
+    try:
+        return Publication(value)
+    except ValueError as err:
+        raise JsonlFieldError(path, line, PUBLICATION_FIELD) from err
 
 
 def bulk_actions(
@@ -253,9 +300,10 @@ def index_chunk_file(
 
 def _delete_stale(client: OpenSearch, alias: str, issue: Issue, ids: Sequence[str]) -> None:
     """
-    A chunk id starts with its file's name, `1957-p91-0` or `1957-3-p5-0`, so the prefix
-    keeps a year file's deletes off the issue files of that year and the reverse. The
-    issue field cannot: a year file's chunks carry several issues or none.
+    A chunk id starts with its file's name, `1957-p91-0`, `1957-3-p5-0`, or
+    `minnesota-birding-2022-11-p4-0`, so the prefix keeps a year file's deletes off the
+    issue files of that year and the reverse. The issue field cannot: a year file's
+    chunks carry several issues or none.
     """
     stale = {
         "bool": {
@@ -281,8 +329,8 @@ def index_folder(
 
     @returns per chunk file as each one finishes: its path and documents per section.
     @raises FileNotFoundError: the folder holds no chunk files.
-    @raises IssueFileNameError: a chunk file is not named `<year>.jsonl` or
-        `<year>-<issue>.jsonl`.
+    @raises IssueFileNameError: a chunk file is not named `<year>.jsonl`,
+        `<year>-<issue>.jsonl`, or `minnesota-birding-<year>-<month>.jsonl`.
     """
     paths = sorted(chunk_dir.glob("*.jsonl"))
     if not paths:
@@ -300,7 +348,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     from opensearchpy import OpenSearch
 
     parser = argparse.ArgumentParser(
-        prog="loon-index", description="Load journal chunk files into OpenSearch."
+        prog="loon-index", description="Load journal or newsletter chunk files into OpenSearch."
     )
     parser.add_argument(
         "chunk_dir", type=Path, nargs="?", default=DEFAULT_CHUNK_DIR, help="folder of chunk files"

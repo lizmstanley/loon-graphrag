@@ -81,7 +81,7 @@ class Mention:
 class ChunkMentions:
     chunk_id: str
     year: int
-    volume: int
+    volume: int | None
     issue: int | None
     printed_page: int | None
     page_source: str
@@ -435,7 +435,7 @@ def chunk_mentions(path: Path, dictionary: NameDictionary) -> Iterator[ChunkMent
         yield ChunkMentions(
             chunk_id=field(path, line, row, "id", str),
             year=field(path, line, row, "year", int),
-            volume=field(path, line, row, "volume", int),
+            volume=optional_field(path, line, row, "volume", int),
             issue=optional_field(path, line, row, "issue", int),
             printed_page=optional_field(path, line, row, "printed_page", int),
             page_source=field(path, line, row, "page_source", str),
@@ -515,8 +515,8 @@ def tag_folder(
 
     @returns per chunk file: the tag file, its chunks, and its species tags.
     @raises FileNotFoundError: the folder holds no chunk files.
-    @raises IssueFileNameError: a chunk file is not named `<year>.jsonl` or
-        `<year>-<issue>.jsonl`.
+    @raises IssueFileNameError: a chunk file is not named `<year>.jsonl`,
+        `<year>-<issue>.jsonl`, or `minnesota-birding-<year>-<month>.jsonl`.
     @raises SameFolderError: the tag files would replace the chunk files.
     """
     paths = sorted(chunk_dir.glob("*.jsonl"))
@@ -536,7 +536,8 @@ def tag_folder(
 
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        prog="loon-tag", description="Tag the bird species each journal chunk mentions."
+        prog="loon-tag",
+        description="Tag the bird species each journal or newsletter chunk mentions.",
     )
     parser.add_argument(
         "chunk_dir", type=Path, nargs="?", default=DEFAULT_CHUNK_DIR, help="folder of chunk files"

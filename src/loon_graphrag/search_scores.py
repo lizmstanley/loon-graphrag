@@ -12,9 +12,9 @@ from pathlib import Path
 
 from loon_graphrag.embed import SentenceTransformerEmbedder
 from loon_graphrag.index import DEFAULT_ALIAS, DEFAULT_URL, indexed_model
-from loon_graphrag.issue import FLICKER, LOON, journal_name
+from loon_graphrag.issue import FLICKER, LOON, Publication, journal_name
 from loon_graphrag.pages import PageSource
-from loon_graphrag.search import DEFAULT_SIZE, SearchResult, search
+from loon_graphrag.search import DEFAULT_SIZE, SearchFilters, SearchResult, search
 from loon_graphrag.search_questions import (
     DEFAULT_PER_STRATUM,
     DEFAULT_SEED,
@@ -37,6 +37,8 @@ DEFAULT_EVAL_DIR = Path("data/eval")
 QUESTIONS_FILE = "questions.json"
 RUNS_DIR = "runs"
 TOP = DEFAULT_SIZE
+# The species index the questions come from lists journal pages only.
+JOURNAL_ONLY = SearchFilters(publication=Publication.JOURNAL)
 METRICS = ("hit_at_1", "hit_at_10", "recall_at_10", "mrr_at_10")
 PROGRESS_EVERY = 100
 _LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -408,7 +410,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     embedder = SentenceTransformerEmbedder(indexed_model(client, args.index))
     outcomes = run_questions(
         questions.questions,
-        lambda query: search(client, embedder, query, alias=args.index, size=TOP),
+        lambda query: search(client, embedder, query, JOURNAL_ONLY, alias=args.index, size=TOP),
     )
     run = score_run(outcomes, questions.set_id, tune_years, args.label)
     for line in report(run, earlier):

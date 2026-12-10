@@ -429,7 +429,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         "years", nargs="?", type=year_range, help="a year or range: 1957, 1950-1959"
     )
     wanted.add_argument(
-        "--all", action="store_true", help="every public year (the journal is about 11 GB)"
+        "--all", action="store_true", help="every public year (the journal is about 1.2 GB)"
     )
     wanted.add_argument(
         "--reference",

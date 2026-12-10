@@ -5,11 +5,12 @@ import argparse
 import json
 import logging
 import re
-import subprocess
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from pathlib import Path
+
+from pypdf import PdfReader
 
 from loon_graphrag.jsonl import field, optional_field, read_rows
 from loon_graphrag.species_names import AOU, SPECIES, NameDictionary, normalize, taxon_category
@@ -34,6 +35,7 @@ _PAGE_NUMBER = re.compile(r"^\s*\d+\s*$")
 _SPECIES_TOTAL = re.compile(r"includes (\d+) species")
 _APPENDIX_A = re.compile(r"^\s*Appendix A\s*$")
 _APPENDIX_B = re.compile(r"^\s*Appendix B\s*$")
+_SPACES = re.compile(r"[ \t]+")
 
 
 class Status(StrEnum):
@@ -114,14 +116,16 @@ class DuplicateTaxonError(ValueError):
 
 def pdf_text(pdf: Path) -> str:
     """
-    @returns the PDF's text layer, laid out as printed, from poppler's `pdftotext`.
-    @raises FileNotFoundError: `pdftotext` is not installed.
-    @raises subprocess.CalledProcessError: `pdftotext` cannot read the file.
+    @returns the PDF's text layer, one printed line per line. Each run of spaces is one
+        space, since the text layer pads words set in italics.
+    @raises pypdf.errors.PdfReadError: the file is not a readable PDF.
     """
-    result = subprocess.run(
-        ["pdftotext", "-layout", str(pdf), "-"], check=True, capture_output=True, text=True
+    lines = (
+        _SPACES.sub(" ", line)
+        for page in PdfReader(pdf).pages
+        for line in page.extract_text().splitlines()
     )
-    return result.stdout
+    return "\n".join(lines)
 
 
 def parse(text: str) -> list[ChecklistEntry]:
@@ -129,7 +133,7 @@ def parse(text: str) -> list[ChecklistEntry]:
     Reads the main species list, from its first species line to Appendix A, then the
     removed species of Appendix A. Appendix B's first records are left out.
 
-    @param text: the checklist laid out as printed, as `pdf_text` gives it.
+    @param text: the checklist one printed line per line, as `pdf_text` gives it.
     @raises ChecklistParseError: the main list's species count differs from the count
         the introduction states.
     """
@@ -245,8 +249,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--reference", type=Path, default=DEFAULT_REFERENCE_DIR)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    entries = parse(pdf_text(args.pdf))
-    out = args.reference / STATE_CHECKLIST
+    write_checklist(args.reference, parse(pdf_text(args.pdf)))
+
+
+def write_checklist(reference_dir: Path, entries: Sequence[ChecklistEntry]) -> None:
+    out = reference_dir / STATE_CHECKLIST
     out.write_text("".join(json.dumps(asdict(e)) + "\n" for e in entries), encoding="utf-8")
     listed = sum(entry.status is not None for entry in entries)
     logger.info("Wrote %d listed and %d removed species to %s", listed, len(entries) - listed, out)

@@ -215,7 +215,7 @@ A [slide deck](https://lizstanley.com/loon-graphrag/deck/) walks through the pro
 
 ## Data
 
-The PDFs and the reference data are not in this repository. The commands below download the journal and newsletter PDFs and the bird name files. Point the pipeline at a local copy of the other reference files.
+The PDFs and the reference data are not in this repository. `loon-fetch` downloads the PDFs and the MOU reference data from moumn.org (see [Download the MOU reference data](#download-the-mou-reference-data)), and `loon-fetch-names` downloads the bird name files.
 
 ## Download journal PDFs
 
@@ -249,6 +249,29 @@ uv run loon-fetch --publication newsletter --all       # every public issue, 67 
 ```
 
 The same pacing, members-only window, retries, and manifest apply. A year counts as public by the same rule as the journal, so in 2026 the public issues run through November 2024. Only issues the newsletter page lists are requested; a year with none fetches nothing.
+
+## Download the MOU reference data
+
+The species index, the article index, the issue and seasonal report pages, the seasonal report accounts, and the state checklist all come from public pages on moumn.org. `--reference mou` reads them and writes the reference files the index, graph, and scoring commands read:
+
+```sh
+uv run loon-fetch --reference mou                 # data/reference
+uv run loon-fetch --reference mou --out <folder>  # another folder
+```
+
+| Public page | File |
+|---|---|
+| The journal's page viewer, [`view_frame_99.php`](https://moumn.org/loon/view_frame_99.php?op=atomz&block=1&year=1929), which lists each volume's issue start pages and last page, and each seasonal report's pages | `issue_pages.jsonl`, `seasonal_report_pages.jsonl` |
+| The [Seasonal Report Archive](https://moumn.org/loon/reports/index_99.php) and each season's page | `seasonal_reports.jsonl` |
+| The [species index by family](https://moumn.org/loon/), one page per family | `article_index.jsonl` |
+| The [species index](https://moumn.org/loon/index_ref_99.php), one page per species | `species_pages.jsonl` |
+| The Records Committee's [annotated checklist](https://moumn.org/mourc/MOURC%20Checklist.pdf) | `MOURC Checklist.pdf`, then `state_checklist.jsonl` (see [State checklist](#state-checklist)) |
+
+`counties.jsonl`, Minnesota's 87 counties with the MOU's regions, is in the repository at `src/loon_graphrag/counties.jsonl`, and the command copies it to the same folder.
+
+About 870 pages, one request at a time, 5 seconds apart: a first run takes about 75 minutes. Each page is saved under `data/reference/mou-pages/` (`--cache` picks another folder), so a rerun after an interruption asks only for pages it lacks, and a rerun with every page saved makes no request. `--force` asks for every page again. Volumes in the members-only window are left out: their issue and report pages, the seasonal reports they print, and their species and article index rows. The species index lists most species by name; a form such as "Redpoll (Hoary)" has index pages too, so every name the article index and the accounts use is asked for as well.
+
+Group headings such as "Duck" are not on any public page, so `species_pages.jsonl` has no group rows, and `loon-tag-score` scores no group tags against the index.
 
 ## Download bird names
 
@@ -354,7 +377,7 @@ The integration tests index synthetic chunks into the OpenSearch at `OPENSEARCH_
 
 ### Seasonal report species accounts
 
-Each seasonal report files one account per species, such as Lesser Black-backed Gull in the Fall 1984 report. The accounts are the ones in the MOU's public [Seasonal Report Archive](https://moumn.org/loon/reports/index_99.php), kept as `seasonal_reports.jsonl` in `data/reference/`, and go into the same index as their own documents, so a question about where and when a bird was seen in a season can land on the one account:
+Each seasonal report files one account per species, such as Lesser Black-backed Gull in the Fall 1984 report. The accounts are the ones in the MOU's public [Seasonal Report Archive](https://moumn.org/loon/reports/index_99.php), which `loon-fetch --reference mou` saves as `seasonal_reports.jsonl` in `data/reference/`, and go into the same index as their own documents, so a question about where and when a bird was seen in a season can land on the one account:
 
 ```sh
 uv run loon-index --accounts            # data/reference; or --reference <folder>
@@ -640,7 +663,7 @@ Last, it checks each subject labeled `first_state_record` or `rare_record` again
 
 ## State checklist
 
-The MOU Records Committee's annotated checklist of Minnesota birds is public on moumn.org as a PDF. `loon-checklist` reads its text layer with `pdftotext` (from poppler-utils) and writes `data/reference/state_checklist.jsonl`:
+The MOU Records Committee's annotated checklist of Minnesota birds is public on moumn.org as a PDF. `loon-fetch --reference mou` downloads it and writes `data/reference/state_checklist.jsonl`. `loon-checklist` does the same for a PDF already on disk, reading its text layer with pypdf:
 
 ```sh
 uv run loon-checklist "data/reference/MOURC Checklist.pdf"   # or --reference <folder>

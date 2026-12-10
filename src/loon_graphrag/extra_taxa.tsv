@@ -1,0 +1,97 @@
+# Forms, hybrids, spuhs, and a slash that the AOS checklist does not list as species,
+# each written to aou.jsonl right after its AOS species, in this order. Tab-separated.
+# after: the AOS species name it follows, which also gives its genus and family.
+# scispecies: the species epithet, "sp." for a form, spuh, or slash.
+name	after	scispecies
+Snow Goose X Ross's Goose	Ross's Goose	caerulescens X a. rossii
+Snow Goose X Greater White-fronted Goose	Greater White-fronted Goose	caerulescens X a. albifrons
+Brant (Atlantic)	Brant	sp.
+Brant (Black)	Brant	sp.
+Snow Goose X Cackling Goose	Cackling Goose	caerulescens X b. hutchinsii
+Ross's Goose X Cackling Goose	Cackling Goose	rossii X b. hutchinsii
+Greater White-fronted Goose X Cackling Goose	Cackling Goose	albifrons X b. hutchinsii
+Snow Goose X Canada Goose	Canada Goose	caerulescens X b. canadensis
+Greater White-fronted Goose X Canada Goose	Canada Goose	albifrons X b. canadensis
+Cygnus swan	Whooper Swan	sp.
+Blue-winged Teal X Cinnamon Teal	Cinnamon Teal	discors X s. cyanoptera
+Blue-winged Teal X Northern Shoveler	Northern Shoveler	discors X s. clypeata
+Northern Shoveler X Gadwall	Gadwall	clypeata X m. strepera
+Gadwall X American Wigeon	American Wigeon	strepera X m. americana
+Northern Shoveler X Mallard	Mallard	clypeata X a. platyrhynchos
+Gadwall X Mallard	Mallard	strepera X a. platyrhynchos
+Mallard X American Black Duck	American Black Duck	platyrhynchos X a. rubripes
+Gadwall X Northern Pintail	Northern Pintail	strepera X a. acuta
+Mallard X Northern Pintail	Northern Pintail	platyrhynchos X a. acuta
+Cinnamon Teal X Green-winged Teal	Green-winged Teal	cyanoptera X a. crecca
+Green-winged Teal (Eurasian)	Green-winged Teal	sp.
+Green-winged Teal (American)	Green-winged Teal	sp.
+Canvasback X Redhead	Redhead	valisineria X a. americana
+Mallard X Ring-necked Duck	Ring-necked Duck	platyrhynchos X a. collaris
+Redhead X Ring-necked Duck	Ring-necked Duck	americana X a. collaris
+Ring-necked Duck X Greater Scaup	Greater Scaup	collaris X a. marila
+Ring-necked Duck X Lesser Scaup	Lesser Scaup	collaris X a. affinis
+Somateria eider	Common Eider	sp.
+Bufflehead X Common Goldeneye	Common Goldeneye	albeola X b. clangula
+Common Goldeneye X Barrow's Goldeneye	Barrow's Goldeneye	clangula X b. islandica
+Common Goldeneye X Hooded Merganser	Hooded Merganser	clangula X l. cucullatus
+Sharp-tailed Grouse X Greater Prairie-Chicken	Greater Prairie-Chicken	phasianellus X t. cupido
+Western Grebe X Clark's Grebe	Clark's Grebe	occidentalis X a. clarkii
+Aechmophorus grebe	Clark's Grebe	sp.
+Crotophaga ani	Groove-billed Ani	sp.
+Common Nighthawk (Eastern)	Common Nighthawk	sp.
+Common Nighthawk (Sennett's)	Common Nighthawk	sp.
+Selasphorus hummingbird	Glow-throated Hummingbird	sp.
+Calidris sandpiper	Western Sandpiper	sp.
+Limnodromus dowitcher	Long-billed Dowitcher	sp.
+Stercorarius jaeger	Long-tailed Jaeger	sp.
+Sterna tern	Forster's Tern	sp.
+Thalasseus tern	Elegant Tern	sp.
+Iceland Gull (Kumlien's)	Iceland Gull	sp.
+Iceland Gull (Thayer's)	Iceland Gull	sp.
+Iceland Gull (Iceland)	Iceland Gull	sp.
+American Herring Gull X Glaucous Gull	Glaucous Gull	smithsonianus X l. hyperboreus
+Puffinus shearwater	Barolo Shearwater	sp.
+Fregata frigatebird	Great Frigatebird	sp.
+Glossy Ibis X White-faced Ibis	White-faced Ibis	falcinellus X p. chihi
+Plegadis ibis	White-faced Ibis	sp.
+Red-tailed Hawk (Eastern)	Red-tailed Hawk	sp.
+Red-tailed Hawk (Northern)	Red-tailed Hawk	sp.
+Red-tailed Hawk (Harlan's)	Red-tailed Hawk	sp.
+Red-tailed Hawk (Krider's)	Red-tailed Hawk	sp.
+Great Horned Owl (Labrador)	Great Horned Owl	sp.
+Great Horned Owl (Eastern)	Great Horned Owl	sp.
+Great Horned Owl (Arctic)	Great Horned Owl	sp.
+Northern Flicker (Red-shafted)	Northern Flicker	sp.
+Northern Flicker (Yellow-shafted)	Northern Flicker	sp.
+Merlin (Taiga)	Merlin	sp.
+Merlin (Prairie)	Merlin	sp.
+Merlin (Black)	Merlin	sp.
+Tropical/Couch's Kingbird	Fork-tailed Flycatcher	sp.
+Empidonax flycatcher	Black-capped Flycatcher	sp.
+Cistothorus wren	Western Marsh-Wren	sp.
+House Sparrow X Eurasian Tree Sparrow	Eurasian Tree Sparrow	domesticus X p. montanus
+Gray-crowned Rosy-Finch (Hepburn's)	Gray-crowned Rosy-Finch	sp.
+Gray-crowned Rosy-Finch (Gray-crowned)	Gray-crowned Rosy-Finch	sp.
+Redpoll (exilipes)	Redpoll	sp.
+Redpoll (hornemanni)	Redpoll	sp.
+Redpoll (Hoary)	Redpoll	sp.
+Redpoll (Common)	Redpoll	sp.
+White-crowned Sparrow (Eastern)	White-crowned Sparrow	sp.
+White-crowned Sparrow (Gambel's)	White-crowned Sparrow	sp.
+Dark-eyed Junco X White-throated Sparrow	White-throated Sparrow	hyemalis X z. albicollis
+Dark-eyed Junco (Slate-colored)	Dark-eyed Junco	sp.
+Dark-eyed Junco (Oregon)	Dark-eyed Junco	sp.
+Dark-eyed Junco (Pink-sided)	Dark-eyed Junco	sp.
+Dark-eyed Junco (White-winged)	Dark-eyed Junco	sp.
+Dark-eyed Junco (Gray-headed)	Dark-eyed Junco	sp.
+Spotted Towhee X Eastern Towhee	Eastern Towhee	maculatus X p. erythrophthalmus
+Pipilo towhee	Collared Towhee	sp.
+Sturnella meadowlark	Western Meadowlark	sp.
+Quiscalus grackle	Carib Grackle	sp.
+Golden-winged Warbler X Blue-winged Warbler	Blue-winged Warbler	chrysoptera X v. cyanoptera
+Cerulean Warbler X Northern Parula	Northern Parula	cerulea X s. americana
+Yellow-rumped Warbler (Myrtle)	Yellow-rumped Warbler	sp.
+Yellow-rumped Warbler (Audubon's)	Yellow-rumped Warbler	sp.
+Rose-breasted Grosbeak X Black-headed Grosbeak	Black-headed Grosbeak	ludovicianus X p. melanocephalus
+Pheucticus grosbeak	Black-headed Grosbeak	sp.
+Lazuli Bunting X Indigo Bunting	Indigo Bunting	amoena X p. cyanea

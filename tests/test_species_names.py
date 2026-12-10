@@ -48,14 +48,16 @@ def species(dictionary, name):
         pytest.param("Redpoll (Hoary)", (("Redpoll",), NameKind.CURRENT), id="form-to-species"),
         pytest.param(
             "Herring Gull",
-            (("American Herring Gull",), NameKind.CLEMENTS),
-            id="clements-name",
+            (("American Herring Gull",), NameKind.SPLIT),
+            id="curated-beats-clements-name",
         ),
         pytest.param(
             "Eurasian Moorhen", (("Common Moorhen",), NameKind.CLEMENTS), id="old-world-bird"
         ),
         pytest.param(
-            "Barn Owl", (("American Barn Owl",), NameKind.HISTORICAL), id="clements-earlier"
+            "Common Barn Owl",
+            (("American Barn Owl",), NameKind.HISTORICAL),
+            id="clements-earlier",
         ),
         pytest.param("Ou", None, id="too-short"),
         pytest.param("Hoary Redpoll", (("Redpoll",), NameKind.LUMPED), id="curated-lumped"),

@@ -335,7 +335,7 @@ def reference_dir(tmp_path):
     )
     write_jsonl(
         folder / CLEMENTS,
-        [{"bird_name": "American Barn Owl", "alpha": "Owl, Barn", "family": "Barn-Owls"}],
+        [{"bird_name": "American Barn Owl", "alpha": "Owl, Common Barn", "family": "Barn-Owls"}],
     )
     write_jsonl(
         folder / "aou.jsonl",

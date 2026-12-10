@@ -215,7 +215,7 @@ A [slide deck](https://lizstanley.com/loon-graphrag/deck/) walks through the pro
 
 ## Data
 
-The PDFs and the reference data are not in this repository. Point the pipeline at a local copy.
+The PDFs and the reference data are not in this repository. The commands below download the journal and newsletter PDFs and the bird name files. Point the pipeline at a local copy of the other reference files.
 
 ## Download journal PDFs
 
@@ -249,6 +249,32 @@ uv run loon-fetch --publication newsletter --all       # every public issue, 67 
 ```
 
 The same pacing, members-only window, retries, and manifest apply. A year counts as public by the same rule as the journal, so in 2026 the public issues run through November 2024. Only issues the newsletter page lists are requested; a year with none fetches nothing.
+
+## Download bird names
+
+Tagging, search synonyms, the state checklist, and the graph read three name files in `data/reference/`. `loon-fetch-names` downloads two public checklists and writes them:
+
+```sh
+uv run loon-fetch-names                        # data/reference; or --reference <folder>
+uv run loon-fetch-names --force                # download the checklists again
+```
+
+| File | Source |
+| --- | --- |
+| `aou.jsonl` | The American Ornithological Society's [Check-list of North and Middle American Birds](https://checklist.americanornithology.org/taxa/), its current edition as CSV: one row per species, in checklist order. The English family name and `clements_name` come from the Clements species with the same scientific name. The forms, hybrids, spuhs, and slash the AOS lists no row for come from `src/loon_graphrag/extra_taxa.tsv`, each after the species it names. |
+| `clements.jsonl` | The eBird/Clements checklist, 2025 edition, from the Cornell Lab of Ornithology's [eBird API](https://documenter.getpostman.com/view/664302/S1ENwy59), which serves it as CSV with no key. Species only. The checklist gives current names only, so this file holds no earlier names; `historical_names.tsv` does. |
+| `families.jsonl` | `src/loon_graphrag/families.jsonl`, copied: each family label the journal prints, with the checklist family it means. |
+
+The two CSVs are saved to `data/checklists/` and read from there on a rerun, so a run sends two requests, 5 seconds apart, with a longer wait before each retry of a server error, and no login. No reference file is written when a download or a check fails.
+
+The command warns about each row of `historical_names.tsv` whose current name the checklists lack, since tagging then leaves it out, and each `families.jsonl` family that no `aou.jsonl` row has. It stops with an error when a download lacks a checklist column, as a sign-in or error page does, and then keeps the cached copy; when an `extra_taxa.tsv` row follows a species the AOS no longer lists; or when an AOS family has no Clements species.
+
+The AOS publishes a supplement each summer that renames, splits, and lumps species; its site serves only the current edition. After one:
+
+1. Run `loon-fetch-names --force`.
+2. Fix each warning or error: add a `historical_names.tsv` row for each name the AOS retired, so the journal's name still resolves, and point `extra_taxa.tsv` and `families.jsonl` at the new names.
+3. To move to a newer Clements edition, change the `version` in `CLEMENTS_URL` in `src/loon_graphrag/checklists.py`. The 2026 edition folds the AOS family Icteriidae (Yellow-breasted Chat) into Icteridae, so the command stops on it until the AOS does the same.
+4. Rerun `loon-tag`, then `loon-index` and `loon-graph --rebuild`.
 
 ## Extract text chunks
 

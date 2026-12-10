@@ -28,7 +28,7 @@ Counts come from the JSON Lines files under `data/reference/`, measured on 2026-
 | `clements` | 11,017 | Clements world checklist, same columns minus order. |
 | `families` | 69 | The journal's family labels mapped to checklist families. |
 | `counties` | 87 | County, region, half (North/South), subregion, number. |
-| `seasonal_reports` | 63,811 | The seasonal report reference file: one species account per row, with species as filed, year, season, and the account text as HTML. 1930 to 2025; the two most recent years are for members only. `seasonal_report_headers` holds each report's authors and summary. |
+| `seasonal_reports` | 63,811 | The seasonal reports in the MOU's [Seasonal Report Archive](https://moumn.org/loon/reports/index_99.php): one species account per row, with species as filed, year, season, and the account text as HTML. 1930 to 2025; the two most recent years are for members only. `seasonal_report_headers` holds each report's authors and summary. |
 | `state_checklist` | 463 | The MOU Records Committee's annotated checklist of Minnesota birds, October 2024 edition: name, scientific name, status (`R`, `C`, `A`, `E`, `X`), evidence subscript (`S`, `O`), breeding asterisk and its superscript (`I`, `H`), annotation. 452 listed species and 11 removed ones (Appendix A), parsed by `loon-checklist`. |
 
 A few things the data shows that aren't obvious:

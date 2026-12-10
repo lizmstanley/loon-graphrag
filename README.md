@@ -36,7 +36,7 @@ Every PDF extracted, and none failed. Some extracted with gaps:
 
 ### Species account run
 
-The seasonal report reference file gives 59,531 accounts from 1964 to the 2024 volume, now in the same index as the page chunks. On page chunks alone the scores move a little again, for the same reason as the newsletter: the accounts' text enters the keyword search's term statistics. Against `journal-filter`, all 929 questions score hit@1 0.390 (-0.008), hit@10 0.784 (-0.006), recall@10 0.540 (-0.005), and MRR@10 0.522 (-0.009). The run is saved as `accounts-pages`, the page-chunk run to compare against from here on.
+The seasonal reports, public in the MOU's [Seasonal Report Archive](https://moumn.org/loon/reports/index_99.php), give 59,531 accounts from 1964 to the 2024 volume, now in the same index as the page chunks. On page chunks alone the scores move a little again, for the same reason as the newsletter: the accounts' text enters the keyword search's term statistics. Against `journal-filter`, all 929 questions score hit@1 0.390 (-0.008), hit@10 0.784 (-0.006), recall@10 0.540 (-0.005), and MRR@10 0.522 (-0.009). The run is saved as `accounts-pages`, the page-chunk run to compare against from here on.
 
 With accounts ranked too (`--accounts`, saved as `accounts`), against `accounts-pages`:
 
@@ -328,7 +328,7 @@ The integration tests index synthetic chunks into the OpenSearch at `OPENSEARCH_
 
 ### Seasonal report species accounts
 
-Each seasonal report files one account per species, such as Lesser Black-backed Gull in the Fall 1984 report. The accounts come from the seasonal report reference file, `seasonal_reports.jsonl` in `data/reference/`, and go into the same index as their own documents, so a question about where and when a bird was seen in a season can land on the one account:
+Each seasonal report files one account per species, such as Lesser Black-backed Gull in the Fall 1984 report. The accounts are the ones in the MOU's public [Seasonal Report Archive](https://moumn.org/loon/reports/index_99.php), kept as `seasonal_reports.jsonl` in `data/reference/`, and go into the same index as their own documents, so a question about where and when a bird was seen in a season can land on the one account:
 
 ```sh
 uv run loon-index --accounts            # data/reference; or --reference <folder>

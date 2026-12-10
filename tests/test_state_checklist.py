@@ -11,6 +11,7 @@ from loon_graphrag.state_checklist import (
     Status,
     load_state_list,
     parse,
+    pdf_text,
     read_checklist,
 )
 
@@ -77,6 +78,39 @@ def test_parse_rejects_a_list_shorter_than_the_count_it_states():
     with pytest.raises(ChecklistParseError) as caught:
         parse(TEXT.format(total=6))
     assert (caught.value.stated, caught.value.found) == (6, 5)
+
+
+def one_page_pdf(*lines: str) -> bytes:
+    """A PDF whose one page prints each line in turn."""
+    shown = " ".join(f"({line}) Tj 0 -14 Td" for line in lines)
+    stream = f"BT /F1 12 Tf 72 720 Td {shown} ET".encode()
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R"
+        b" /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    body, offsets = b"%PDF-1.4\n", []
+    for number, content in enumerate(objects, start=1):
+        offsets.append(len(body))
+        body += b"%d 0 obj\n%s\nendobj\n" % (number, content)
+    xref = len(body)
+    body += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    body += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    trailer = b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"
+    return body + trailer % (len(objects) + 1, xref)
+
+
+def test_pdf_text_gives_each_printed_line_with_single_spaces(tmp_path):
+    pdf = tmp_path / "checklist.pdf"
+    pdf.write_bytes(one_page_pdf("Brant (     Branta   bernicla) . . . C", "Twenty-two records."))
+
+    assert pdf_text(pdf).splitlines() == [
+        "Brant ( Branta bernicla) . . . C",
+        "Twenty-two records.",
+    ]
 
 
 def test_main_writes_rows_that_read_back(tmp_path, monkeypatch):

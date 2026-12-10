@@ -16,28 +16,27 @@ TL;DR: the indexes already use current names almost everywhere, so name resoluti
 
 ## The reference data
 
-Counts come from the JSON Lines files under `data/reference/`, measured on 2026-12-07.
+Counts come from the JSON Lines files under `data/reference/`: the MOU files from a `loon-fetch --reference mou` build on 2026-12-10, the bird name files measured on 2026-12-07.
 
 | File | Rows | What it holds |
 | --- | ---: | --- |
-| `article_index` | 5,991 | Species to article: species, type (`N`, `A`, `NP`, `AP`), headline, vol, page1, page2. Volumes 1 to 87, with no rows for volume 7. |
-| `species_pages` | 161,503 | Species mentioned on a page range in a year: species, year, first, last. 1929 to 2025, plus 2,240 rows with year 0. |
-| `seasonal_report_pages` | 320 | Seasonal report page ranges: year, season, issue (the year it was published in), first, last. |
-| `issue_pages` | 97 | One row per year, 1929 to 2025: first printed page of each of the four issues, last page, seasonal report, CBC, and MOURC start pages. |
+| `article_index` | 5,968 | Species to article: species, type (`N`, `A`, `NP`, `AP`), headline, vol, page1, page2. Volumes 1 to 87, with no rows for volume 7. |
+| `species_pages` | 147,331 | Species mentioned on a page range in a year: species, year, first, last. 1929 to 2024. |
+| `seasonal_report_pages` | 316 | Seasonal report page ranges: year, season, issue (the year it was published in), first, last. |
+| `issue_pages` | 96 | One row per year, 1929 to 2024: first printed page of each of the four issues and the last page. |
 | `aou` | 2,304 | AOS checklist: name, family, scientific family, genus, species, order, and `clements_name`. |
 | `clements` | 11,017 | Clements world checklist, same columns minus order. |
 | `families` | 69 | The journal's family labels mapped to checklist families. |
 | `counties` | 87 | County, region, half (North/South), subregion, number. |
-| `seasonal_reports` | 63,811 | The seasonal reports in the MOU's [Seasonal Report Archive](https://moumn.org/loon/reports/index_99.php): one species account per row, with species as filed, year, season, and the account text as HTML. 1930 to 2025; the two most recent years are for members only. `seasonal_report_headers` holds each report's authors and summary. |
+| `seasonal_reports` | 62,547 | The seasonal reports in the MOU's [Seasonal Report Archive](https://moumn.org/loon/reports/index_99.php): one species account per row, with species as filed, year, season, and the account text as HTML. 1930 to spring 2024; the reports a members-only volume prints are left out. |
 | `state_checklist` | 463 | The MOU Records Committee's annotated checklist of Minnesota birds, October 2024 edition: name, scientific name, status (`R`, `C`, `A`, `E`, `X`), evidence subscript (`S`, `O`), breeding asterisk and its superscript (`I`, `H`), annotation. 452 listed species and 11 removed ones (Appendix A), parsed by `loon-checklist`. |
 
 A few things the data shows that aren't obvious:
 
 - `issue_pages` columns `spring`, `summer`, `fall`, and `winter` are the first printed pages of issues 1 to 4, named by season. They match the sample PDFs: 2018 `winter` is 137, and `2018-4.pdf` shows printed page 141 on PDF page 5; 1957 `fall` is 91, and `1957-3.pdf` shows printed page 91 on PDF page 5. Twelve cells hold `noissue`, for years like 1938 that published fewer than four issues.
-- The `*_season` columns in `issue_pages` are seasonal report start pages, and 285 of the 294 that are filled match a `seasonal_report_pages.first`.
-- `seasonal_report_pages.issue` is the year the report was published, which is the year after the season for 196 of 320 rows. Since 1973, only the spring report comes out in its own year.
-- 1,794 of the 5,991 `article_index` rows (30%) are the Records Committee proceedings, under four headline spellings across 75 (volume, page) pairs. They list many species each.
-- `species_pages` ranges never cross an issue boundary (0 of 161,503), so every mention belongs to one issue.
+- `seasonal_report_pages.issue` is the year the report was published, which is the year after the season for 193 of 316 rows. Since 1973, only the spring report comes out in its own year.
+- 1,785 of the 5,968 `article_index` rows (30%) are the Records Committee proceedings, under four headline spellings across 74 (volume, page) pairs. They list many species each.
+- `species_pages` ranges never cross an issue boundary (0 of 147,331), so every mention belongs to one issue.
 
 ## Graph model
 
@@ -104,9 +103,9 @@ A county ties to journal content through the seasonal report accounts that name 
 
 Each `Issue` covers its start page through the page before the next published issue's start; the last published issue ends at `issue_pages.last`. An issue's number is its season column's position, so a year without a summer issue has issues 1, 3, and 4. 1947 gives page 66 for both its fall and winter issues, so issue 1947-3 has no pages and no node, which is why there are 375 issues and not 376. `Page` nodes are every page from a year's first issue's first page to its last page; a reference to a page outside that range isn't loaded.
 
-`Article` rows come from the distinct (vol, page1, headline) triples in `article_index`, with headlines compared by a slug that drops case, punctuation, and apostrophes. That merges 18 pairs that differ only in apostrophe style or case, such as the Records Committee proceedings' straight and curly apostrophes, so 3,691 triples make 3,672 articles, after one more is dropped: volume 65's "Baird's Sparrows at Felton Prairie" starts on page 1571, past the volume's last page. The `index_type` goes on `MENTIONS` because the same article can be indexed differently for different species. 120 `article_index` rows repeat a (vol, page1, headline, species) row, the merged headlines join 3 more pairs, and the dropped row takes one, so the 5,991 rows make 5,867 `MENTIONS`.
+`Article` rows come from the distinct (vol, page1, headline) triples in `article_index`, with headlines compared by a slug that drops case, punctuation, and apostrophes. That merges 18 pairs that differ only in apostrophe style or case, such as the Records Committee proceedings' straight and curly apostrophes, so 3,691 triples make 3,672 articles, after one more is dropped: volume 65's "Baird's Sparrows at Felton Prairie" starts on page 1571, past the volume's last page. The `index_type` goes on `MENTIONS` because the same article can be indexed differently for different species. A row that repeats a (vol, page1, headline, species) row adds no second `MENTIONS`.
 
-`species_pages` rows with year 0 (2,240), then exact duplicates of an earlier row (198), then blank names (8) aren't loaded. Counted in that order, the year-0 rows take 7 of the 205 duplicates and 2 of the 10 blank names.
+`species_pages` rows that repeat an earlier row (196) aren't loaded, nor are rows with year 0 or a blank name.
 
 Three `article_index` rows have page2 before page1. Each covers its first page only. Swapping the two would invent pages: volume 61's "Nine Owls" would run from page 101 to 189.
 
@@ -122,20 +121,18 @@ A chunk whose printed page was found (`header` or `inferred`) gets `ON_PAGE`. A 
 
 ### What the index files hold
 
-Exact string matches of each file's distinct species names against `aou.bird_name` and `clements.bird_name`:
+Exact string matches of each file's distinct species names against `aou.bird_name` and `clements.bird_name`, using name files from before the AOS's 2026 changes:
 
 | File | Distinct names | Exact `aou` | Exact `clements` | Case only | Unmatched | Unmatched rows |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `article_index` | 461 | 449 | 442 | 1 | 11 | 22 of 5,991 |
-| `species_pages` | 499 | 456 | 454 | 0 | 43 | 9,326 of 161,503 |
+| `article_index` | 448 | 442 | 436 | 1 | 5 | 48 of 5,968 |
+| `species_pages` | 454 | 449 | 447 | 0 | 5 | 1,400 of 147,331 |
 
 No name matched Clements without also matching `aou`. The names that match `aou` but not Clements are the non-species entries ("Empidonax flycatcher", "Tropical/Couch's Kingbird"), "Redpoll", the lumped species, and "Western Cattle-Egret", which Clements spells "Western Cattle Egret".
 
-The `article_index` misses are typos and older spellings: "Gray-crowned Rosy Finch" (9 rows), "Common Black-headed Gull", "Common Blackhawk", "Lewis' Woodpecker", "Scott’s Oriole" with a curly apostrophe, "Chestnut-collard Longspur", "Plegadis, sp.", "Hummingbird sp.", and "Caribbean Coot", which has since been lumped into American Coot. Two don't fit anything in `aou`: "Carbonated Warbler" (Audubon's mystery bird) and "Spoonbill Sandpiper".
+The misses in both files are the same five names, names the AOS adopted in 2026, which `loon-fetch-names` brings in: "Eastern Marsh-Wren" (397 `species_pages` rows), "American Egret" (383), "Prairie Willet" (324), "Hudsonian Whimbrel" (273), and "Painted Whitestart" (23). The case-only match is "Plegadis Ibis".
 
-The `species_pages` misses are almost all group names: 41 of them, such as "Duck" (748 rows), "Warbler" (725), "Gull" (641), and "Blackbird" (234), 9,289 rows in all, used in every decade. The rest are "European Wigeon" (27 rows, 1942 to 1971) and 10 rows with a blank name. "European Wigeon" is the only historical name in `species_pages`, and the index switches to "Eurasian Wigeon" from 1983 on.
-
-So the indexes use current names. "American Barn Owl" is the current AOS name, in both `aou` and `clements`. The older names live in the journal text: "Gray Jay", "Mew Gull", "Thayer's Gull", "Common Redpoll", "Hoary Redpoll", and "Northern Goshawk" are in neither checklist file. Some of the history is still visible in the data, though. `aou` keeps lumped species as forms ("Redpoll (Common)", "Redpoll (Hoary)", "Iceland Gull (Thayer's)"), and 195 of the 205 duplicate `species_pages` rows are Iceland Gull, which looks like Thayer's Gull and Iceland Gull rows renamed into one.
+So the indexes use current names. "American Barn Owl" is the current AOS name, in both `aou` and `clements`. The older names live in the journal text: "Gray Jay", "Mew Gull", "Thayer's Gull", "Common Redpoll", "Hoary Redpoll", and "Northern Goshawk" are in neither checklist file. Some of the history is still visible in the data, though. `aou` keeps lumped species as forms ("Redpoll (Common)", "Redpoll (Hoary)", "Iceland Gull (Thayer's)"), and 188 of the 196 duplicate `species_pages` rows are Iceland Gull, which looks like Thayer's Gull and Iceland Gull rows renamed into one.
 
 `aou.clements_name` is filled on every row. 2,191 of the values are found in `clements`; the 113 that aren't are hybrids written with "X", forms like "Brant (Black)", and "Western Cattle-Egret".
 
@@ -159,7 +156,7 @@ Steps 2 to 4 compare normalized names in one lookup, in that order, so an exact 
 
 A split gets `SPLIT_INTO` to each new name other than itself. It gets `REFERS_TO` only when one of the new species is the one that occurs here. "Mew Gull" is the hard case: it split into Short-billed Gull and Common Gull, and either could be meant in an old Minnesota record, so it stays split with no `REFERS_TO`. Tagging tags such a name as each of its species, as it does "Traill's Flycatcher", and its search synonyms reach each species.
 
-The group names in `species_pages` ("Duck", "Warbler") stay unresolved with `kind` group. Some map to one family ("Loon", "Grebe"), and some don't ("Sparrow", "Warbler").
+Group names such as "Duck" and "Warbler" stay unresolved with `kind` group. Some map to one family ("Loon", "Grebe"), and some don't ("Sparrow", "Warbler").
 
 ## Evaluation set
 
@@ -203,8 +200,6 @@ The graph seed loads `article_index` and `species_pages` as `MENTIONS` edges, an
 
 ## Open questions
 
-- What year do the 2,240 `species_pages` rows with year 0 belong to? They cover 366 species on pages 3 to 164. They aren't loaded until we know.
-- What does `issue_pages.issue` mean? 30 years fill it with page ranges, such as `1:2,13:16,30:32` for 1938, whose issues start on pages 1 and 14. My guess is unnumbered or cover pages, but nothing in the data confirms it, and nothing here uses it.
 - Which is right for 1947, whose fall and winter issues both start on page 66 in `issue_pages`? The graph has no 1947-3 until the row is fixed.
 - Four `seasonal_report_pages` rows from 1957 to 1960 have a blank season, and two of them start on page 0. Are they combined reports?
 - Four `families.family` values ("Parrots", "Pheasants and Partridges", "Snow Buntings and Longspurs", "Turkeys") match no `aou.family`. Are they older family names, and which families do they map to?

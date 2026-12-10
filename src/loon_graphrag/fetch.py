@@ -20,6 +20,12 @@ from pathlib import Path
 import httpx
 
 from loon_graphrag.issue import MONTH_PATTERN, Issue, Publication, issue_from_path
+from loon_graphrag.mou_reference import (
+    ChecklistDownloadError,
+    ReferencePageError,
+    fetch_reference,
+)
+from loon_graphrag.state_checklist import ChecklistParseError
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +39,9 @@ MAX_CONSECUTIVE_FAILURES = 3
 # The site keeps "the last 2 years" for members; counted here as this year and last year.
 MEMBERS_ONLY_YEARS = 2
 TIMEOUT_SECONDS = 60.0
+MOU_REFERENCE = "mou"
+REFERENCE_DIR = Path("data/reference")
+REFERENCE_CACHE = Path("data/reference/mou-pages")
 
 _YEAR_RANGE = re.compile(r"(\d{4})(?:-(\d{4}))?")
 _PDF_MAGIC = b"%PDF-"
@@ -166,7 +175,11 @@ def pdf_url(archive: Archive, issue: Issue) -> str:
 
 
 def is_members_only(year: int, current_year: int) -> bool:
-    return year > current_year - MEMBERS_ONLY_YEARS
+    return year > last_public_year(current_year)
+
+
+def last_public_year(current_year: int) -> int:
+    return current_year - MEMBERS_ONLY_YEARS
 
 
 @dataclass
@@ -408,7 +421,8 @@ def year_range(text: str) -> range:
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="loon-fetch",
-        description="Download public journal or newsletter PDFs from the MOU website.",
+        description="Download public journal or newsletter PDFs, or the MOU reference data, "
+        "from the MOU website.",
     )
     wanted = parser.add_mutually_exclusive_group(required=True)
     wanted.add_argument(
@@ -417,23 +431,41 @@ def main(argv: Sequence[str] | None = None) -> None:
     wanted.add_argument(
         "--all", action="store_true", help="every public year (the journal is about 11 GB)"
     )
+    wanted.add_argument(
+        "--reference",
+        choices=[MOU_REFERENCE],
+        help="build the MOU reference files from the site's public index pages",
+    )
     parser.add_argument(
         "--publication",
         type=Publication,
         choices=list(Publication),
-        default=Publication.JOURNAL,
-        help="the journal (one PDF per year) or the newsletter (one PDF per issue)",
+        help="the journal (one PDF per year, the default) or the newsletter (one PDF per issue)",
     )
     parser.add_argument(
         "--cache",
         type=Path,
-        help="download folder: data/pdfs for the journal, data/newsletter/pdfs for the newsletter",
+        help="download folder: data/pdfs for the journal, data/newsletter/pdfs for the "
+        f"newsletter, {REFERENCE_CACHE} for the reference pages",
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        help=f"where --reference writes the reference files, {REFERENCE_DIR} by default",
     )
     parser.add_argument("--force", action="store_true", help="download again files already cached")
     parser.add_argument("--dry-run", action="store_true", help="list what would be downloaded")
     args = parser.parse_args(argv)
-    archive = ARCHIVES[args.publication]
+    pdf_only = {"--publication": args.publication, "--dry-run": args.dry_run}
+    if args.reference and any(pdf_only.values()):
+        parser.error(f"{', '.join(k for k, v in pdf_only.items() if v)} applies to PDFs only")
+    if args.out and not args.reference:
+        parser.error("--out applies to --reference only")
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    if args.reference:
+        _fetch_reference(args.cache or REFERENCE_CACHE, args.out or REFERENCE_DIR, args.force)
+        return
+    archive = ARCHIVES[args.publication or Publication.JOURNAL]
     counts: Counter[Action] = Counter()
     with make_client() as http:
         results = fetch_issues(
@@ -459,6 +491,28 @@ def main(argv: Sequence[str] | None = None) -> None:
     logger.info("; ".join(f"{action}: {counts[action]}" for action in Action if counts[action]))
     if counts[Action.FAILED]:
         sys.exit(f"fetch: {counts[Action.FAILED]} files failed; run again to retry them")
+
+
+def _fetch_reference(cache_dir: Path, out_dir: Path, force: bool) -> None:
+    with make_client() as http:
+        try:
+            counts = fetch_reference(
+                PoliteClient(http),
+                cache_dir,
+                out_dir,
+                last_public_year=last_public_year(datetime.now(UTC).year),
+                force=force,
+            )
+        except (
+            RetriesExhaustedError,
+            ReferencePageError,
+            ChecklistDownloadError,
+            ChecklistParseError,
+            httpx.HTTPStatusError,
+        ) as err:
+            sys.exit(str(err))
+    for name, rows in counts.items():
+        logger.info("%s: %d rows", out_dir / name, rows)
 
 
 if __name__ == "__main__":

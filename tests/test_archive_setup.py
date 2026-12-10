@@ -97,7 +97,7 @@ def test_plan_size_adds_journal_years_and_newsletter_issues():
         0, journal_downloads=10, newsletter_downloads=10, journal_extracts=0, newsletter_extracts=0
     )
 
-    assert work.megabytes == 10 * 10 + 10 * 6 * 3
+    assert work.megabytes == 10 * 12 + 10 * 6 * 3
 
 
 def test_plan_time_grows_with_each_year_to_extract():

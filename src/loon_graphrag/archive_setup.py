@@ -42,7 +42,7 @@ NEWSLETTER_CHUNKS = Path("data/newsletter/chunks")
 # Rough costs for the plan printed up front: PDF sizes from downloaded years, extraction
 # from the full-archive run, and the rest from 2013 and 2014 runs on a 12-core CPU with no
 # GPU, which took 17 and 61 minutes to extract one year.
-JOURNAL_MB_PER_YEAR = 10
+JOURNAL_MB_PER_YEAR = 12
 NEWSLETTER_ISSUES_PER_YEAR = 6
 NEWSLETTER_MB_PER_ISSUE = 3
 JOURNAL_EXTRACT_MINUTES_PER_YEAR = 21

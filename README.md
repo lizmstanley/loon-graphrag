@@ -18,9 +18,9 @@ You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Dock
 
    `--all-extras` installs the packages for extraction, search, the graph, and the MCP server. The first run downloads them, PyTorch among them, which comes to a few GB.
 
-That's it. Setup starts OpenSearch and Neo4j in Docker, downloads the MOU reference data, the bird names, and the last ten public years of the journal and newsletter, extracts the text, indexes it with the seasonal report accounts, and loads the graph. Before it starts, it prints what it still has to download and about how long it will take. The default ten years download about 280 MB and take about 6 hours on a CPU, most of it extracting text from the PDFs, so leave it running. On a 12-core machine with no GPU, one year's journal took 17 minutes to extract and another took an hour.
+That's it. Setup starts OpenSearch and Neo4j in Docker, downloads the MOU reference data, the bird names, and the last ten public years of the journal and newsletter, extracts the text, indexes it with the seasonal report accounts, and loads the graph. Before it starts, it prints what it still has to download and about how long it will take. The default ten years download about 300 MB and take about 6 hours on a CPU, most of it extracting text from the PDFs, so leave it running. On a 12-core machine with no GPU, one year's journal took 17 minutes to extract and another took an hour.
 
-- `--years 1950-1959` sets up other years. `--all` sets up every public year: about 1.2 GB, and a day and a half on a CPU.
+- `--years 1950-1959` sets up other years. `--all` sets up every public year: about 1.4 GB, and a day and a half on a CPU.
 - Stop it any time with Ctrl-C. Running the same command again picks up where it stopped, and a later run with more years downloads, extracts, and indexes only the new ones.
 - Near the end it asks whether to choose a language model for `loon-ask` (see [Choose the model](#choose-the-model)). That's the only step that can ask for an API key, and only if you say yes. An AI assistant connected over MCP uses its own model, so you can skip this.
 - Last, it prints the config to paste into Claude Code, Claude Desktop, or Cursor, with your folder's path filled in. [Connect an MCP client](#connect-an-mcp-client) has the config for other clients.
@@ -248,7 +248,7 @@ The Minnesota Ornithologists' Union publishes the journal archive on [moumn.org]
 uv run loon-fetch 1957                  # one year
 uv run loon-fetch 1950-1959             # a range, both ends included
 uv run loon-fetch 1950-1959 --dry-run   # list what would be downloaded, and how many
-uv run loon-fetch --all                 # every public year, about 11 GB
+uv run loon-fetch --all                 # every public year, about 1.2 GB
 ```
 
 The MOU site runs on shared hosting with bandwidth limits. Fetch only the years you need, and use `--all` only when you need the whole archive.

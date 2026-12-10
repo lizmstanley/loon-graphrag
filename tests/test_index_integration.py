@@ -224,3 +224,56 @@ def test_ensure_index_rejects_another_model_of_the_same_size(client, alias, embe
     ensure_index(client, alias, embedder, [])
     with pytest.raises(IndexModelError, match=r"from fake-hash \(8 dimensions\)"):
         ensure_index(client, alias, OtherModel(), [])
+
+
+def run_skipping(client, alias, chunk_dir, reference_dir, embedder):
+    indexed = index_folder(client, alias, chunk_dir, reference_dir, embedder, skip_indexed=True)
+    return {path.stem: sections.total() for path, sections in indexed}
+
+
+def test_skip_indexed_embeds_only_files_the_index_lacks(
+    client, alias, tmp_path, reference_dir, embedder
+):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS)
+    run(client, alias, chunk_dir, reference_dir, embedder)
+    write_jsonl(chunk_dir / "2017-4.jsonl", [chunk_row("2017-4-p1-0", "A Merlin.", year=2017)])
+    embedder.batches.clear()
+
+    counts = run_skipping(client, alias, chunk_dir, reference_dir, embedder)
+
+    assert counts == {"2017-4": 1}
+    assert embedder.batches == [["A Merlin."]]
+    assert client.count(index=alias)["count"] == len(CHUNKS) + 1
+
+
+def test_skip_indexed_indexes_a_file_whose_ids_changed(
+    client, alias, tmp_path, reference_dir, embedder
+):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS)
+    run(client, alias, chunk_dir, reference_dir, embedder)
+    write_jsonl(chunk_dir / "2018-4.jsonl", [*CHUNKS[:2], chunk_row("2018-4-p3-0", "A Mallard.")])
+
+    counts = run_skipping(client, alias, chunk_dir, reference_dir, embedder)
+
+    assert counts == {"2018-4": 3}
+    assert text_hits(client, alias, "Contents") == []
+    assert text_hits(client, alias, "Mallard") == ["2018-4-p3-0"]
+
+
+def test_skip_indexed_indexes_a_file_left_part_indexed(
+    client, alias, tmp_path, reference_dir, embedder
+):
+    chunk_dir = tmp_path / "chunks"
+    chunk_dir.mkdir()
+    write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS[:1])
+    run(client, alias, chunk_dir, reference_dir, embedder)
+    write_jsonl(chunk_dir / "2018-4.jsonl", CHUNKS)
+
+    counts = run_skipping(client, alias, chunk_dir, reference_dir, embedder)
+
+    assert counts == {"2018-4": len(CHUNKS)}
+    assert client.count(index=alias)["count"] == len(CHUNKS)

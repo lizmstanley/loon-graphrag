@@ -212,3 +212,30 @@ def test_a_rerun_deletes_accounts_the_file_no_longer_holds(
     index_accounts(client, with_accounts, reference_dir, embedder)
     accounts = client.search(index=with_accounts, body={"query": {"term": {"kind": "account"}}})
     assert [hit["_id"] for hit in accounts["hits"]["hits"]] == [GULL]
+
+
+def test_skip_indexed_embeds_no_account_when_the_index_holds_them_all(
+    client, with_accounts, reference_dir, embedder
+):
+    embedder.batches.clear()
+
+    accounts = index_accounts(client, with_accounts, reference_dir, embedder, skip_indexed=True)
+
+    assert len(accounts.accounts) == 2
+    assert embedder.batches == []
+
+
+def test_skip_indexed_indexes_the_accounts_when_one_is_missing(
+    client, with_accounts, reference_dir, embedder
+):
+    write_accounts(
+        reference_dir,
+        account_row(2018, "Spring", "Lesser Black-backed Gull", "4/2 Hennepin QRS (Lake Calhoun)."),
+        account_row(2018, "Spring", "Snowy Owl", "4/9 Hennepin XYZ."),
+        account_row(2018, "Spring", "Merlin", "4/12 Hennepin."),
+    )
+
+    index_accounts(client, with_accounts, reference_dir, embedder, skip_indexed=True)
+
+    accounts = client.count(index=with_accounts, body={"query": {"term": {"kind": "account"}}})
+    assert accounts["count"] == 3

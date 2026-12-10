@@ -3,12 +3,14 @@ http://localhost:9200). Skipped when it is unreachable, except under CI, where t
 workflow starts one."""
 
 import pytest
-from conftest import chunk_row, write_jsonl
+from conftest import account_row, chunk_row, county_row, issue_row, write_jsonl
 
-from loon_graphrag.index import index_folder, indexed_model
+from loon_graphrag.index import index_accounts, index_folder, indexed_model
 from loon_graphrag.issue import Publication
-from loon_graphrag.search import SearchFilters, page_passages, passage, search
+from loon_graphrag.search import DocumentKind, SearchFilters, page_passages, passage, search
+from loon_graphrag.seasonal_accounts import COUNTIES, SEASONAL_REPORTS
 from loon_graphrag.sections import Section
+from loon_graphrag.volumes import ISSUE_PAGES
 
 SPOONBILL = "A Roseate Spoonbill fed in a pond in Bloomington."
 GRAY_JAY = "A Gray Jay took suet at a feeder near Ely."
@@ -157,3 +159,56 @@ def test_a_year_filter_from_the_caller_wins_over_the_query(client, two_years, em
     filters = SearchFilters(years=range(2017, 2018))
     results = search(client, embedder, "Gray Jay 2018", filters, alias=two_years)
     assert ids(results) == ["2017-4-p2-0"]
+
+
+GULL = "account-2018-spring-lesser-black-backed-gull"
+
+
+def write_accounts(reference_dir, *rows):
+    write_jsonl(reference_dir / SEASONAL_REPORTS, rows)
+
+
+@pytest.fixture
+def with_accounts(client, indexed, reference_dir, embedder):
+    """Accounts of the 2018 spring report, which the fourth issue prints on pages 148-184."""
+    hennepin = county_row("Hennepin", "Southeast", "South", "CE", "27")
+    write_jsonl(reference_dir / COUNTIES, [hennepin])
+    write_jsonl(
+        reference_dir / ISSUE_PAGES, [issue_row(2018, "1", "40", "noissue", "141", last="200")]
+    )
+    write_accounts(
+        reference_dir,
+        account_row(2018, "Spring", "Lesser Black-backed Gull", "4/2 Hennepin QRS (Lake Calhoun)."),
+        account_row(2018, "Spring", "Snowy Owl", "4/9 Hennepin XYZ."),
+    )
+    index_accounts(client, indexed, reference_dir, embedder)
+    return indexed
+
+
+def test_an_account_is_found_alone_with_its_report_citation(client, with_accounts, embedder):
+    filters = SearchFilters(kind=DocumentKind.ACCOUNT)
+    query = "Lesser Black-backed Gull spring 2018"
+    [top, *_] = search(client, embedder, query, filters, alias=with_accounts)
+    assert top.id == GULL
+    assert top.citation == (
+        "*The Loon* Vol. 90, No. 4 (2018), pp. 148-184, Spring 2018 seasonal report"
+    )
+    assert passage(client, GULL, alias=with_accounts).text == (
+        "Lesser Black-backed Gull, Spring 2018: 4/2 Hennepin (Lake Calhoun)."
+    )
+
+
+def test_the_page_kind_leaves_accounts_out(client, with_accounts, embedder):
+    filters = SearchFilters(kind=DocumentKind.PAGE)
+    query = "Lesser Black-backed Gull Hennepin"
+    assert GULL not in ids(search(client, embedder, query, filters, alias=with_accounts))
+    assert page_passages(client, 90, 148, alias=with_accounts) == []
+
+
+def test_a_rerun_deletes_accounts_the_file_no_longer_holds(
+    client, with_accounts, reference_dir, embedder
+):
+    write_accounts(reference_dir, account_row(2018, "Spring", "Lesser Black-backed Gull", "4/2."))
+    index_accounts(client, with_accounts, reference_dir, embedder)
+    accounts = client.search(index=with_accounts, body={"query": {"term": {"kind": "account"}}})
+    assert [hit["_id"] for hit in accounts["hits"]["hits"]] == [GULL]

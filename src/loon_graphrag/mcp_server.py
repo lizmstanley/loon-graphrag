@@ -87,7 +87,7 @@ class SearchHit(BaseModel):
     volume: int | None
     issue: int | None
     printed_page: int | None
-    pdf_page: int
+    pdf_page: int | None
     section: str
     heading: str | None
     passage: str
@@ -102,7 +102,7 @@ class PageText(BaseModel):
     volume: int | None
     issue: int | None
     printed_page: int | None
-    pdf_page: int
+    pdf_page: int | None
     section: str
     heading: str | None
     text: str

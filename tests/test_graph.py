@@ -120,6 +120,20 @@ def test_species_pages_expand_to_each_page_and_skip_unloadable_rows(seed):
     assert seed.skipped["species_pages: blank name"] == 1
 
 
+def test_seasonal_accounts_link_report_name_counties_and_cited_articles(seed):
+    account = "account-2017-winter-gray-jay"
+    assert set(nodes(seed, "SeasonalAccount")) == {account, "account-2017-winter-mallard"}
+    assert (account, "2017-Winter") in links(seed, "IN_REPORT", "SeasonalAccount")
+    assert (account, "Gray Jay") in links(seed, "ABOUT", "SeasonalAccount")
+    assert ("Gray Jay", "2017-Winter") in links(seed, "REPORTED_IN", "TaxonName")
+    county_links = links(seed, "MENTIONS_COUNTY", "SeasonalAccount")
+    assert set(county_links) == {(account, "Aitkin"), (account, "Anoka")}
+    assert set(links(seed, "CITES", "SeasonalAccount")) == {(account, GRAY_JAYS)}
+    assert seed.skipped["seasonal_reports: article reference matches no article"] == 1
+    assert seed.skipped["seasonal_reports: county 'Ottertail' not in the county list"] == 1
+    assert seed.skipped["seasonal_reports: before the first account year"] == 1
+
+
 def test_seasonal_reports_link_the_printing_issue(seed):
     reports = nodes(seed, "SeasonalReport")
     assert set(reports) == {"2017-Winter", "1989-Unknown"}

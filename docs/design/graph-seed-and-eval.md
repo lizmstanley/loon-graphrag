@@ -28,6 +28,7 @@ Counts come from the JSON Lines files under `data/reference/`, measured on 2026-
 | `clements` | 11,017 | Clements world checklist, same columns minus order. |
 | `families` | 69 | The journal's family labels mapped to checklist families. |
 | `counties` | 87 | County, region, half (North/South), subregion, number. |
+| `seasonal_reports` | 63,811 | The seasonal report reference file: one species account per row, with species as filed, year, season, and the account text as HTML. 1930 to 2025; the two most recent years are for members only. `seasonal_report_headers` holds each report's authors and summary. |
 | `state_checklist` | 463 | The MOU Records Committee's annotated checklist of Minnesota birds, October 2024 edition: name, scientific name, status (`R`, `C`, `A`, `E`, `X`), evidence subscript (`S`, `O`), breeding asterisk and its superscript (`I`, `H`), annotation. 452 listed species and 11 removed ones (Appendix A), parsed by `loon-checklist`. |
 
 A few things the data shows that aren't obvious:
@@ -51,8 +52,9 @@ A few things the data shows that aren't obvious:
 | `Region` | `region_id` (`region:Northeast`, `half:North`, `subregion:NC`) | `counties` | `scheme`, `name` | 15 |
 | `Issue` | `issue_id` (`1957-3`) | `issue_pages` | `year`, `volume`, `number`, `journal`, `first_page`, `last_page` | 375 |
 | `Page` | `page_id` (`1957-p91`) | `issue_pages` | `year`, `volume`, `page` | 17,020 |
-| `Article` | `article_id` (`1957-p91-<headline slug>`) | `article_index` | `headline`, `first_page`, `last_page` | 3,672 |
+| `Article` | `article_id` (`1957-p91-<headline slug>`) | `article_index` | `headline`, `year`, `first_page`, `last_page` | 3,672 |
 | `SeasonalReport` | `report_id` (`2017-Winter`) | `seasonal_report_pages` | `year`, `season`, `first_page`, `last_page` | 320 |
+| `SeasonalAccount` | `account_id` (`account-1984-fall-lesser-black-backed-gull`), the ID of its OpenSearch document | `seasonal_reports`, 1964 through the 2024 volume | `species` | 59,531 |
 | `Author` | `name` (normalized) | seasonal report bylines, once extracted | | |
 | `Chunk` | `chunk_id` (from extraction) | extracted chunks | `pdf_page`, `page_method`, `kind`, `heading` | one per chunk |
 
@@ -70,7 +72,7 @@ Why these nodes:
 
 Some columns aren't loaded. `issue_pages.cbc` and `mourc` are section start pages that no query here uses yet. `aou.alpha` and `genus`, `families.family_tag`, and every `clements` column except `bird_name` add nothing a search or a citation needs.
 
-County has no relationships to journal content yet, since no reference file ties a mention to a county. It's there for entity extraction later, along with its regions.
+A county ties to journal content through the seasonal report accounts that name it. Accounts load from 1964, *The Loon*'s first year, through 2024: *The Flicker*'s reports name observers in full in running prose, and the later reports are for members only. The graph holds an account's key and links, never its text, so no observer name reaches it.
 
 ### Relationships
 
@@ -89,7 +91,11 @@ County has no relationships to journal content yet, since no reference file ties
 | `(Page)-[:MENTIONS]->(TaxonName)` | `species_pages`, expanded to each page in first to last | 173,879 |
 | `(SeasonalReport)-[:PUBLISHED_IN]->(Issue)` | `seasonal_report_pages` issue and first | 318 |
 | `(SeasonalReport)-[:ON_PAGE]->(Page)` | `seasonal_report_pages` first to last | 5,717 |
-| `(TaxonName)-[:REPORTED_IN]->(SeasonalReport)` | seasonal report text, once extracted | |
+| `(TaxonName)-[:REPORTED_IN]->(SeasonalReport)` | `seasonal_reports` species and report | 59,531 |
+| `(SeasonalAccount)-[:IN_REPORT]->(SeasonalReport)` | `seasonal_reports` year and season | 59,531 |
+| `(SeasonalAccount)-[:ABOUT]->(TaxonName)` | `seasonal_reports` species | 59,531 |
+| `(SeasonalAccount)-[:MENTIONS_COUNTY]->(County)` | county names in the account text | 252,363 |
+| `(SeasonalAccount)-[:CITES]->(Article)` | "The Loon <volume>:<page>" in the account text | 1,455 |
 | `(Author)-[:AUTHORED]->(SeasonalReport)` | seasonal report bylines, once extracted | |
 | `(Chunk)-[:ON_PAGE]->(Page)` | chunk printed page | |
 | `(Chunk)-[:IN_ISSUE]->(Issue)` | chunk year and issue | one per chunk |

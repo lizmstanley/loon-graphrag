@@ -1,5 +1,6 @@
 """Seed the Neo4j graph from the reference data: taxa and their names, families,
-counties and regions, issues, pages, articles, and seasonal reports."""
+counties and regions, issues, pages, articles, seasonal reports, and their species
+accounts."""
 
 from __future__ import annotations
 
@@ -17,6 +18,13 @@ from typing import TYPE_CHECKING
 from loon_graphrag import jsonl
 from loon_graphrag.issue import FIRST_VOLUME_YEAR, journal_name, volume_number
 from loon_graphrag.jsonl import JsonlFieldError, Row, read_rows
+from loon_graphrag.seasonal_accounts import (
+    UNKNOWN_SEASON,
+    Accounts,
+    read_accounts,
+    reference_year,
+    report_id,
+)
 from loon_graphrag.sections import SEASONAL_REPORT_PAGES
 from loon_graphrag.species_names import (
     AOU,
@@ -28,6 +36,7 @@ from loon_graphrag.species_names import (
 )
 from loon_graphrag.state_checklist import StateList, load_state_list
 from loon_graphrag.synonyms import ChangeKind, CuratedName, curated_names
+from loon_graphrag.volumes import ISSUE_PAGES, Volume, read_volumes
 
 if TYPE_CHECKING:
     from neo4j import Driver
@@ -42,15 +51,11 @@ DEFAULT_REFERENCE_DIR = Path("data/reference")
 ARTICLE_INDEX = "article_index.jsonl"
 COUNTIES = "counties.jsonl"
 FAMILIES = "families.jsonl"
-ISSUE_PAGES = "issue_pages.jsonl"
 SPECIES_PAGES = "species_pages.jsonl"
 BATCH_ROWS = 5000
 DELETE_BATCH_ROWS = 10000
 
-ISSUE_COLUMNS = ("spring", "summer", "fall", "winter")
-NO_ISSUE = "noissue"
 REGION_SCHEMES = ("region", "half", "subregion")
-UNKNOWN_SEASON = "Unknown"
 
 KEYS: Mapping[str, str] = {
     "Taxon": "name",
@@ -62,6 +67,7 @@ KEYS: Mapping[str, str] = {
     "Page": "page_id",
     "Article": "article_id",
     "SeasonalReport": "report_id",
+    "SeasonalAccount": "account_id",
 }
 CHANGE_RELATIONSHIPS: Mapping[ChangeKind, str] = {
     ChangeKind.RENAMED: "RENAMED_TO",
@@ -139,17 +145,6 @@ class _Tally:
     name_rows: Counter[str] = field(default_factory=Counter)
 
 
-@dataclass(frozen=True)
-class _Volume:
-    """One year's printed pages, each with the issue that holds it."""
-
-    year: int
-    issue_of: Mapping[int, str]
-
-    def pages(self, first: int, last: int) -> list[int]:
-        return [page for page in range(first, last + 1) if page in self.issue_of]
-
-
 def page_id(year: int, page: int) -> str:
     return f"{year}-p{page}"
 
@@ -177,14 +172,18 @@ def build_seed(reference_dir: Path) -> Seed:
     tally = _Tally()
     for name in state.unresolved:
         tally.skipped[f"state_checklist: {name!r} resolves to no single taxon"] += 1
-    volumes = _volumes(reference_dir / ISSUE_PAGES, tally)
+    volumes, empty_issues = read_volumes(reference_dir / ISSUE_PAGES)
+    if empty_issues:
+        tally.skipped["issue_pages: issue with no pages"] += empty_issues
+    articles = _articles(reference_dir / ARTICLE_INDEX, volumes, tally)
     parts = [
         _taxa(aou, reference_dir / FAMILIES, state),
         _places(reference_dir / COUNTIES),
         _issues(volumes),
-        _articles(reference_dir / ARTICLE_INDEX, volumes, tally),
+        articles,
         _seasonal_reports(reference_dir / SEASONAL_REPORT_PAGES, volumes, tally),
         _page_mentions(reference_dir / SPECIES_PAGES, volumes, tally),
+        _seasonal_accounts(read_accounts(reference_dir), articles.nodes[0].rows, tally),
     ]
     names = [*aou, *(row["clements_name"] for row in aou.values()), *tally.name_rows]
     names += [n for row in curated for n in (row.name, *row.current)]
@@ -274,43 +273,7 @@ def _places(path: Path) -> _Part:
     )
 
 
-def _volumes(path: Path, tally: _Tally) -> dict[int, _Volume]:
-    """
-    Each issue runs from its first page to the page before the next published issue;
-    the last runs to the year's `last` page. An issue's number is its column's
-    position, so a year without a summer issue has issues 1, 3, and 4. An issue that
-    starts on the same page as the next one has no pages, and no node.
-
-    @raises JsonlFieldError: a row's year or a page column is not a number.
-    """
-    volumes: dict[int, _Volume] = {}
-    for line, row in read_rows(path):
-        year = _number(path, line, row, "year")
-        starts = [
-            (_number(path, line, row, column), number)
-            for number, column in enumerate(ISSUE_COLUMNS, start=1)
-            if row.get(column) != NO_ISSUE
-        ]
-        ends = [first - 1 for first, _ in starts[1:]] + [_number(path, line, row, "last")]
-        spans = [
-            (number, range(first, last + 1))
-            for (first, number), last in zip(starts, ends, strict=True)
-        ]
-        if empty := sum(not pages for _, pages in spans):
-            tally.skipped["issue_pages: issue with no pages"] += empty
-        issue_of = {page: f"{year}-{number}" for number, pages in spans for page in pages}
-        volumes[year] = _Volume(year, issue_of)
-    return volumes
-
-
-def _number(path: Path, line: int, row: Row, name: str) -> int:
-    text = jsonl.field(path, line, row, name, str)
-    if not text.isdigit():
-        raise JsonlFieldError(path, line, name)
-    return int(text)
-
-
-def _issues(volumes: Mapping[int, _Volume]) -> _Part:
+def _issues(volumes: Mapping[int, Volume]) -> _Part:
     issues: list[Row] = []
     pages: list[Row] = []
     in_issue: list[Row] = []
@@ -346,7 +309,7 @@ def _issue_row(year: int, issue_id: str, pages: Sequence[int]) -> Row:
     }
 
 
-def _articles(path: Path, volumes: Mapping[int, _Volume], tally: _Tally) -> _Part:
+def _articles(path: Path, volumes: Mapping[int, Volume], tally: _Tally) -> _Part:
     """
     An article is one (volume, first page, headline). Its last page is `page2`, or its
     first when `page2` is blank or comes before it.
@@ -368,7 +331,14 @@ def _articles(path: Path, volumes: Mapping[int, _Volume], tally: _Tally) -> _Par
         tally.name_rows[species] += 1
         key = article_id(year, first, headline)
         article = articles.setdefault(
-            key, {"article_id": key, "headline": headline, "first_page": first, "last_page": last}
+            key,
+            {
+                "article_id": key,
+                "headline": headline,
+                "year": year,
+                "first_page": first,
+                "last_page": last,
+            },
         )
         article["last_page"] = max(article["last_page"], last)
         published[key] = _link(key, volume.issue_of[first])
@@ -397,7 +367,7 @@ def _last_page(path: Path, line: int, row: Row, first: int, tally: _Tally) -> in
     return int(text)
 
 
-def _seasonal_reports(path: Path, volumes: Mapping[int, _Volume], tally: _Tally) -> _Part:
+def _seasonal_reports(path: Path, volumes: Mapping[int, Volume], tally: _Tally) -> _Part:
     """A report's `issue` is the year of the volume that printed it."""
     reports: dict[str, Row] = {}
     published: list[Row] = []
@@ -407,7 +377,7 @@ def _seasonal_reports(path: Path, volumes: Mapping[int, _Volume], tally: _Tally)
         season = jsonl.field(path, line, row, "season", str).strip() or UNKNOWN_SEASON
         first = jsonl.field(path, line, row, "first", int)
         last = jsonl.field(path, line, row, "last", int)
-        key = f"{year}-{season}"
+        key = report_id(year, season)
         if key in reports:
             raise DuplicateKeyError("SeasonalReport", key)
         reports[key] = {
@@ -435,7 +405,60 @@ def _seasonal_reports(path: Path, volumes: Mapping[int, _Volume], tally: _Tally)
     )
 
 
-def _page_mentions(path: Path, volumes: Mapping[int, _Volume], tally: _Tally) -> _Part:
+def _seasonal_accounts(accounts: Accounts, articles: Sequence[Row], tally: _Tally) -> _Part:
+    """
+    Each account ties to its report, the name it was filed under, each county it
+    names, and each article it cites. The graph holds no account text.
+    """
+    for reason, rows in accounts.skipped.items():
+        tally.skipped[f"seasonal_reports: {reason}"] += rows
+    for name, count in accounts.unmatched_counties.items():
+        tally.skipped[f"seasonal_reports: county {name!r} not in the county list"] += count
+    by_year: dict[int, list[Row]] = {}
+    for row in articles:
+        by_year.setdefault(row["year"], []).append(row)
+    nodes: list[Row] = []
+    in_report: list[Row] = []
+    about: list[Row] = []
+    reported_in: dict[tuple[str, str], Row] = {}
+    counties: list[Row] = []
+    cites: dict[tuple[str, str], Row] = {}
+    for account in accounts.accounts:
+        key, report = account.account_id, account.report.report_id
+        tally.name_rows[account.species] += 1
+        nodes.append({"account_id": key, "species": account.species})
+        in_report.append(_link(key, report))
+        about.append(_link(key, account.species))
+        reported_in[account.species, report] = _link(account.species, report)
+        counties.extend(_link(key, county) for county in account.counties)
+        for volume, page in account.references:
+            cited = _cited_articles(page, by_year.get(reference_year(volume), []))
+            if not cited:
+                tally.skipped["seasonal_reports: article reference matches no article"] += 1
+            cites.update(((key, article), _link(key, article)) for article in cited)
+    return _Part(
+        nodes=(Nodes("SeasonalAccount", tuple(nodes)),),
+        relationships=(
+            Relationships("IN_REPORT", "SeasonalAccount", "SeasonalReport", tuple(in_report)),
+            Relationships("ABOUT", "SeasonalAccount", "TaxonName", tuple(about)),
+            Relationships(
+                "REPORTED_IN", "TaxonName", "SeasonalReport", tuple(reported_in.values())
+            ),
+            Relationships("MENTIONS_COUNTY", "SeasonalAccount", "County", tuple(counties)),
+            Relationships("CITES", "SeasonalAccount", "Article", tuple(cites.values())),
+        ),
+    )
+
+
+def _cited_articles(page: int, articles: Sequence[Row]) -> list[str]:
+    """The articles of the cited volume that start on the page, else any that run over it."""
+    starting = [row["article_id"] for row in articles if row["first_page"] == page]
+    if starting:
+        return starting
+    return [row["article_id"] for row in articles if row["first_page"] <= page <= row["last_page"]]
+
+
+def _page_mentions(path: Path, volumes: Mapping[int, Volume], tally: _Tally) -> _Part:
     """Rows with year 0, a blank name, or the same values as an earlier row are left out."""
     seen: set[tuple[str, int, int, int]] = set()
     mentions: dict[tuple[str, str], Row] = {}
@@ -461,7 +484,7 @@ def _page_mentions(path: Path, volumes: Mapping[int, _Volume], tally: _Tally) ->
 def _page_row_skip(
     values: tuple[str, int, int, int],
     seen: set[tuple[str, int, int, int]],
-    volumes: Mapping[int, _Volume],
+    volumes: Mapping[int, Volume],
 ) -> str | None:
     species, year, first, last = values
     if year == 0:

@@ -17,9 +17,13 @@ _RUNNING_TITLE = re.compile(
 
 
 class PageSource(StrEnum):
+    """How a printed page was found: `report` is a seasonal report's pages from the
+    reference file, for a species account."""
+
     HEADER = "header"
     INFERRED = "inferred"
     NONE = "none"
+    REPORT = "report"
 
 
 def page_number_in_header(text: str) -> int | None:

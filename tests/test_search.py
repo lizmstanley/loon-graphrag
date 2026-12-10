@@ -5,6 +5,7 @@ from loon_graphrag.pages import PageSource
 from loon_graphrag.search import (
     MAX_SIZE,
     RANKED_YEAR_BOOST,
+    DocumentKind,
     SearchFilters,
     SearchQueryError,
     SearchResult,
@@ -92,6 +93,23 @@ def test_publication_filter(publication, clause):
     assert knn["filter"] == {"bool": {"filter": [clause]}}
 
 
+@pytest.mark.parametrize(
+    ("kind", "clause"),
+    [
+        pytest.param(DocumentKind.ACCOUNT, {"term": {"kind": "account"}}, id="accounts"),
+        pytest.param(
+            DocumentKind.PAGE,
+            {"bool": {"must_not": {"term": {"kind": "account"}}}},
+            id="pages-are-every-chunk-kind",
+        ),
+    ],
+)
+def test_kind_filter(kind, clause):
+    keyword, knn = subqueries(search_body("loons", VECTOR, SearchFilters(kind=kind), 10))
+    assert keyword["filter"] == [clause]
+    assert knn["filter"] == {"bool": {"filter": [clause]}}
+
+
 def test_no_publication_filter_searches_both():
     keyword, knn = subqueries(search_body("loons", VECTOR, SearchFilters(), 10))
     assert keyword["filter"] == []
@@ -144,6 +162,23 @@ def test_newsletter_citation_names_title_month_year_and_page(printed_page, page)
         printed_page=printed_page,
     )
     assert format_citation(newsletter) == f"*Minnesota Birding*, November 2022, {page}"
+
+
+def test_account_citation_names_the_report_pages_and_season():
+    account = result(
+        id="account-1984-fall-lesser-black-backed-gull",
+        year=1985,
+        volume=57,
+        issue=1,
+        pdf_page=None,
+        printed_page=18,
+        page_source=PageSource.REPORT,
+        report="Fall 1984",
+        last_page=40,
+    )
+    assert format_citation(account) == (
+        "*The Loon* Vol. 57, No. 1 (1985), pp. 18-40, Fall 1984 seasonal report"
+    )
 
 
 def test_citation_without_a_known_issue_leaves_it_out():

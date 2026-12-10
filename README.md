@@ -34,6 +34,22 @@ Every PDF extracted, and none failed. Some extracted with gaps:
 
 `loon-search-score` now searches the journal only, and its scores move a little. The journal and newsletter share one index, so a journal-only search filters out newsletter documents. That filter sends the vector search down OpenSearch's filtered path, and the newsletter's documents enter the keyword search's term statistics. Against `year-season`, all 929 questions score hit@1 0.397 (+0.011), hit@10 0.790 (-0.003), recall@10 0.546 (-0.002), and MRR@10 0.531 (+0.007). Per kind and journal, hit@10 moves at most 0.029, on *The Flicker*'s articles. The run is saved as `journal-filter`, the one to compare against from here on. Holding the scores exactly would take a second index for the newsletter.
 
+### Species account run
+
+The seasonal report reference file gives 59,531 accounts from 1964 to the 2024 volume, now in the same index as the page chunks. On page chunks alone the scores move a little again, for the same reason as the newsletter: the accounts' text enters the keyword search's term statistics. Against `journal-filter`, all 929 questions score hit@1 0.390 (-0.008), hit@10 0.784 (-0.006), recall@10 0.540 (-0.005), and MRR@10 0.522 (-0.009). The run is saved as `accounts-pages`, the page-chunk run to compare against from here on.
+
+With accounts ranked too (`--accounts`, saved as `accounts`), against `accounts-pages`:
+
+| Scope | Queries | Hit@1 | Hit@10 | Recall@10 | MRR@10 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All | 929 | 0.460 (+0.070) | 0.799 (+0.015) | 0.650 (+0.110) | 0.580 (+0.057) |
+| species-season / *The Loon* | 136 | 0.353 (+0.147) | 0.949 (+0.110) | 0.945 (+0.146) | 0.552 (+0.175) |
+| species-year | 204 | 0.662 (+0.162) | 0.760 (+0.000) | 0.555 (-0.005) | 0.696 (+0.096) |
+| seasonal-report | 165 | 0.382 (+0.048) | 0.958 (+0.048) | 0.753 (+0.563) | 0.583 (+0.063) |
+| article | 160 | 0.369 (-0.069) | 0.669 (-0.050) | 0.577 (-0.053) | 0.471 (-0.058) |
+
+A species question about a season or a year now finds the account first far more often. The seasonal-report recall jump is mostly how it's counted: one account cites its whole report's page range, so a single hit covers most of a report's pages. Article questions lose some ground, since accounts crowd article pages out of the top 10. *The Flicker* scores don't change, since its years have no accounts.
+
 ### Search
 
 A plain-words question returns cited passages from keyword and vector search, fused by rank (passages trimmed here):
@@ -310,6 +326,26 @@ curl -s localhost:9200/loon-chunks/_analyze -H 'content-type: application/json' 
 
 The integration tests index synthetic chunks into the OpenSearch at `OPENSEARCH_URL` (default `http://localhost:9200`) and skip when it is unreachable.
 
+### Seasonal report species accounts
+
+Each seasonal report files one account per species, such as Lesser Black-backed Gull in the Fall 1984 report. The accounts come from the seasonal report reference file, `seasonal_reports.jsonl` in `data/reference/`, and go into the same index as their own documents, so a question about where and when a bird was seen in a season can land on the one account:
+
+```sh
+uv run loon-index --accounts            # data/reference; or --reference <folder>
+```
+
+Only the reports from 1964 that the 2024 volume or an earlier one printed load. The 2025 volume, which prints the summer, fall, and winter 2024 reports, is for members only, so those three reports stay out too. *The Flicker*'s reports name observers in full in running prose, and no rule here takes those names out reliably, so its years stay out. The page chunks still cover them.
+
+Observer names and initials stay out of the index. The text names observers by initials after each record ("10/12 Carlton LAW"), and sometimes in full ("Photo by ..."), so before indexing, three rules take out:
+
+1. upper-case initials such as `KE`, `MNv`, or `SLC`. Agency and count abbreviations (`CBC`, `NWR`, `WMA`, `DNR`, and a few more) stay, and so do a road code before a number (`CR 54`) and a direction before "of" or a name (`NE of Waskish`).
+2. an initial or two before a surname, such as `J. Smith`, even when the surname is also a county (`J. Morrison`). `L.` before a lake's name stays (`L. Superior`). A lake's name is one the file also writes as `Lake <name>`.
+3. a given name from `src/loon_graphrag/given_names.txt` before a surname, unless a place word follows it (Theodore Wirth Park) or it's one of a few places named for a person (Carlos Avery).
+
+On the whole file the rules take out 236,215 initials, 1,518 initial-and-surname names, and 590 full names. What's left that looks like initials is the kept abbreviations and directions, `L.` before a lake, and a few places named for a person and written with initials (T. S. Roberts Sanctuary, O. L. Kipp State Park). A full name whose given name isn't on the list stays, so the list grows from what the data shows. `loon-index --accounts` logs each count and the words left that look like initials or an initial and a surname.
+
+An account document has the chunk fields, with `kind` `account`, `heading` the species as the report filed it, and `text` the species, season, and account. Its `year`, `volume`, and `issue` are the volume and issue that printed the report, and its `printed_page` and `last_page` are the report's pages, since the reference file gives no page for one account. `report` names the season, such as `Fall 1984`. A rerun replaces each account in place and deletes the accounts the file no longer holds.
+
 ## Search
 
 `loon-search` takes a question in plain words and prints the best-matching passages, each with its citation and section, query terms in bold:
@@ -322,7 +358,7 @@ uv run loon-search "Gray Jay" --journal "The Loon" --size 5
 uv run loon-search "Snowy Owl irruption" --publication newsletter
 ```
 
-Each result reads `<rank>. *The Loon* Vol. 90, No. 4 (2018), p. 141 · <section>`, then the heading and up to two passages from the chunk. A chunk whose issue is unknown leaves out `No.`, and one with no printed page cites its PDF page. A newsletter result reads `*Minnesota Birding*, November 2022, p. 4`. Search covers both publications unless `--publication` names one.
+Each result reads `<rank>. *The Loon* Vol. 90, No. 4 (2018), p. 141 · <section>`, then the heading and up to two passages from the chunk. A chunk whose issue is unknown leaves out `No.`, and one with no printed page cites its PDF page. A newsletter result reads `*Minnesota Birding*, November 2022, p. 4`. A species account cites its report: `*The Loon* Vol. 57, No. 1 (1985), pp. 18-40, Fall 1984 seasonal report`. Search covers both publications, and page chunks and accounts alike, unless `--publication` or `--kind` names one.
 
 Each query runs two searches at once and merges them:
 
@@ -349,6 +385,7 @@ A year reaches the next volume because a sighting late in the year can be printe
 | `--journal` | `The Flicker` or `The Loon` |
 | `--publication` | `journal` or `newsletter`; both by default |
 | `--section` | `seasonal_report`, `article`, or `unknown` |
+| `--kind` | `page` for page chunks or `account` for seasonal report species accounts; both by default |
 | `--size` | results to print, 10 by default, at most 100 |
 
 A chunk with no printed page number cites its PDF page instead, as in `PDF p. 5`.
@@ -357,7 +394,7 @@ Python code calls `loon_graphrag.search.search(client, embedder, query, filters)
 
 ### Score search
 
-`loon-search-score` builds a fixed set of questions from the reference data, runs each through search limited to the journal, and scores the results against the pages the species index names. [The evaluation design](docs/design/graph-seed-and-eval.md#evaluation-set) has the details.
+`loon-search-score` builds a fixed set of questions from the reference data, runs each through search limited to the journal's page chunks, and scores the results against the pages the species index names. [The evaluation design](docs/design/graph-seed-and-eval.md#evaluation-set) has the details.
 
 ```sh
 uv sync --extra embed
@@ -365,7 +402,10 @@ uv run loon-search-score                          # data/chunks, data/reference,
 uv run loon-search-score --label baseline         # save the run as data/eval/runs/baseline.json
 uv run loon-search-score --compare baseline       # print each metric's change since that run
 uv run loon-search-score --regenerate             # build the question set again
+uv run loon-search-score --accounts --label accounts  # rank species accounts too
 ```
+
+Scores stay on page chunks by default, so they compare with earlier runs. `--accounts` ranks species accounts too: each account is its own entry, and it's relevant when its report's pages hold one of the question's pages and, for a species question, it's about that species. Recall counts each relevant page once, however many entries cite it. Save that run under its own label.
 
 There are five kinds of question:
 
@@ -586,7 +626,7 @@ Checklist names resolve like any other [name](#names). `loon-graph` puts the sta
 
 ## Build the graph
 
-`loon-graph` loads the reference data into Neo4j Community Edition: taxa and their names, families, counties and regions, issues, printed pages, articles, seasonal reports, and the species index's mentions of each name on each page and in each article. [The graph seed design](docs/design/graph-seed-and-eval.md) has the model. Chunks aren't in the graph yet.
+`loon-graph` loads the reference data into Neo4j Community Edition: taxa and their names, families, counties and regions, issues, printed pages, articles, seasonal reports and their species accounts, and the species index's mentions of each name on each page and in each article. [The graph seed design](docs/design/graph-seed-and-eval.md) has the model. Chunks aren't in the graph yet.
 
 ```sh
 docker compose up -d neo4j              # Browser at http://localhost:7475, Bolt at localhost:7688
@@ -602,6 +642,7 @@ Nodes merge on their key and relationships on their two ends, so a rerun adds no
 The command logs:
 
 - reference rows it left out, by reason: `species_pages` rows with year 0, duplicate rows, and blank names; an `article_index` row whose first page is past its volume's last page; a seasonal report starting on page 0; an issue that starts on the same page as the next one;
+- seasonal report accounts left out, by reason, each county name written as a county ("Ottertail Co.") that isn't in the county list, and each article reference that matches no article;
 - every index name that doesn't resolve to one taxon, with its row count: group headings such as "Duck", splits with no single Minnesota species such as "Traill's Flycatcher", and unresolved names;
 - every state checklist name that doesn't resolve to one taxon;
 - the node count per label and relationship count per type.
@@ -631,14 +672,25 @@ Search synonym rules come from the same file. Names of one bird share a rule: re
 | `Page` | `page_id`, such as `1957-p91` | every printed page from the first issue's first page to the year's last page |
 | `Article` | `article_id`, `<page_id>-<headline slug>` | `article_index.jsonl`; headlines that differ only in case, punctuation, or apostrophe style are one article |
 | `SeasonalReport` | `report_id`, such as `2017-Winter` | `seasonal_report_pages.jsonl`; a blank season reads `Unknown` |
+| `SeasonalAccount` | `account_id`, such as `account-1984-fall-lesser-black-backed-gull`, the ID of its search document | `seasonal_reports.jsonl`, with `species`; no text |
 
 `(TaxonName)-[:REFERS_TO]->(Taxon)` links a name to the one taxon it means. An `aou.jsonl` name refers to its own row, so "Redpoll (Hoary)" keeps its taxon and is `LUMPED_INTO` the name "Redpoll". Old names link to the names they became by `RENAMED_TO`, `SPLIT_INTO`, and `LUMPED_INTO`. `MENTIONS` points from a `Page` or an `Article` at the name as the index wrote it, with the article index's type code on `index_type`. Pages are `IN_ISSUE`; articles and seasonal reports are `PUBLISHED_IN` an issue and `ON_PAGE` each page they cover. An article whose `page2` comes before its `page1` covers its first page only.
+
+A species account is `IN_REPORT` its `SeasonalReport` and `ABOUT` the name the report filed it under, and that name is `REPORTED_IN` the report. `MENTIONS_COUNTY` links it to each county its text names: a county's exact name, with or without "Co.", that isn't part of a longer place name such as Lake Superior. A misspelled or old county name is counted, not matched. `CITES` links it to the article at each "The Loon <volume>:<page>" reference: the articles that start on that page, else any that run over it.
 
 Every page indexed under any name of Eurasian Wigeon, including "European Wigeon" from 1942 to 1971:
 
 ```cypher
 MATCH (:Taxon {name: "Eurasian Wigeon"})<-[:REFERS_TO]-(n:TaxonName)<-[:MENTIONS]-(p:Page)
 RETURN n.name, p.page_id ORDER BY p.year, p.page
+```
+
+The counties where Lesser Black-backed Gull was reported, with the number of reports from each:
+
+```cypher
+MATCH (:Taxon {name: "Lesser Black-backed Gull"})<-[:REFERS_TO]-(:TaxonName)
+      <-[:ABOUT]-(:SeasonalAccount)-[:MENTIONS_COUNTY]->(c:County)
+RETURN c.name, count(*) AS reports ORDER BY reports DESC
 ```
 
 The accidental species with articles in the journal, most articles first:

@@ -87,6 +87,65 @@ def test_a_chunk_with_no_printed_page_is_never_relevant():
     assert result.ranks == ()
 
 
+def account(first_page, last_page, *, species="gull"):
+    return SearchResult(
+        id=f"account-2017-winter-{species}",
+        journal="The Loon",
+        year=2018,
+        volume=90,
+        issue=4,
+        pdf_page=None,
+        printed_page=first_page,
+        page_source=PageSource.REPORT,
+        section=Section.SEASONAL_REPORT,
+        heading=species,
+        passage="",
+        score=0.0,
+        report="Winter 2017",
+        last_page=last_page,
+    )
+
+
+def taxa_of(name):
+    return frozenset({"Canada Jay"}) if name in ("Canada Jay", "Gray Jay") else frozenset()
+
+
+def species_question(pages):
+    rows = ({"species": "Gray Jay", "year": 2018},)
+    return Question(QuestionKind.SPECIES_SEASON, "Canada Jay Winter 2017", 2018, pages, rows)
+
+
+def test_each_account_ranks_on_its_own_and_counts_when_its_report_holds_a_page():
+    found = outcome(
+        species_question((150,)),
+        [
+            account(140, 149, species="Gray Jay"),
+            account(140, 160, species="Canada Jay"),
+            hit(150),
+            account(140, 160, species="Canada Jay"),
+        ],
+        taxa_of,
+    )
+    assert [(p.page, p.last_page, p.source) for p in found.ranked] == [
+        (140, 149, PageSource.REPORT),
+        (140, 160, PageSource.REPORT),
+        (150, None, HEADER),
+    ]
+    assert found.ranks == (2, 3)
+
+
+def test_an_account_of_another_species_does_not_count():
+    found = outcome(species_question((150,)), [account(140, 160, species="Mallard")], taxa_of)
+    assert found.ranks == ()
+
+
+def test_recall_counts_each_relevant_page_once():
+    jay = account(140, 160, species="Canada Jay")
+    found = outcome(species_question((150, 151, 170)), [jay, hit(150)], taxa_of)
+    assert found.ranks == (1, 2)
+    assert found.recall == pytest.approx(2 / 3)
+
+
 def test_metrics_average_over_questions():
     outcomes = [
         outcome(question([141]), [hit(141)]),
@@ -134,6 +193,7 @@ def test_source_counts_report_inferred_pages_on_their_own():
         HEADER: (2, 1),
         INFERRED: (2, 1),
         PageSource.NONE: (1, 0),
+        PageSource.REPORT: (0, 0),
     }
 
 
@@ -187,3 +247,17 @@ def test_runs_that_differ_do_not_compare(set_id, tune_years, difference):
     with pytest.raises(RunMismatchError) as raised:
         check_comparable(set_id, tune_years, earlier)
     assert raised.value.difference == difference
+
+
+def test_an_account_of_any_species_counts_for_a_question_about_a_whole_report():
+    rows = ({"year": 2017, "season": "Winter", "issue": 2018, "first": 140, "last": 160},)
+    report = Question(
+        QuestionKind.SEASONAL_REPORT, "Winter 2017 seasonal report", 2018, (150,), rows
+    )
+    found = outcome(report, [account(140, 160, species="Mallard")], taxa_of)
+    assert found.ranks == (1,)
+
+
+def test_without_species_names_any_account_counts():
+    found = outcome(species_question((150,)), [account(140, 160, species="Mallard")])
+    assert found.ranks == (1,)

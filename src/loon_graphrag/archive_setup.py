@@ -280,7 +280,7 @@ def mcp_config(checkout: Path, server_args: Sequence[str]) -> str:
             "",
             f"  claude mcp add loon-graphrag -- {shlex.join(['uv', *args])}",
             "",
-            "Claude Desktop (claude_desktop_config.json) and Cursor (~/.cursor/mcp.json): add",
+            "Claude Desktop (claude_desktop_config.json): add",
             "",
             json.dumps(desktop, indent=2),
             "",

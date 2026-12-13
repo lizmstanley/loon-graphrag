@@ -31,7 +31,7 @@ Key design choices:
 - **Idempotent, resumable pipeline:** Every download, extraction, indexing, tagging, and LLM stage checkpoints its work and resumes cleanly after interruption; model responses are content-hash cached on disk.
 - **Shared taxonomy resolution:** Search synonyms, species tagging, and Neo4j all resolve current names, historical renames/splits/lumps (`historical_names.tsv`), and AOS/Clements checklists through one shared name table (so "Gray Jay" finds "Canada Jay").
 - **Held-out evaluation against human ground truth:** Tagging, article subject classification, hybrid retrieval, and cited QA are all scored against the MOU's hand-built species index on held-out years (tuning years end in `4` or `7`; all other years are held out).
-- **Local-first MCP server:** `loon-mcp` runs over stdio against local OpenSearch and Neo4j with no API key required; the connected client (Claude, Gemini, Cursor, VS Code) supplies the model.
+- **Local-first MCP server:** `loon-mcp` runs over stdio against local OpenSearch and Neo4j with no API key required; the connected client (Claude, Gemini, VS Code) supplies the model.
 
 ## Headline evaluation results
 
@@ -65,7 +65,7 @@ That's it. Setup starts OpenSearch and Neo4j in Docker, downloads the MOU refere
 - `--years 1950-1959` sets up other years. `--all` sets up every public year: about 1.2 GB, and a day and a half on a CPU.
 - Stop it any time with Ctrl-C. Running the same command again picks up where it stopped, and a later run with more years downloads, extracts, and indexes only the new ones.
 - Near the end it asks whether to choose a language model for `loon-ask` (see [Choose the model](docs/pipeline.md#choose-the-model)). That's the only step that can ask for an API key, and only if you say yes. An AI assistant connected over MCP uses its own model, so you can skip this.
-- Last, it prints the config to paste into Claude Code, Claude Desktop, or Cursor, with your folder's path filled in. [Connect an MCP client](#connect-an-mcp-client) has the config for other clients.
+- Last, it prints the config to paste into Claude Code or Claude Desktop, with your folder's path filled in. [Connect an MCP client](#connect-an-mcp-client) has the config for other clients.
 
 ## Connect an MCP client
 
@@ -89,7 +89,7 @@ Every result carries its citation, such as `*The Loon* Vol. 90, No. 2 (2018), pp
 
 Every client below starts the same command. Replace `/path/to/loon-graphrag` with your checkout. `uv run` keeps the extras `uv sync` installed.
 
-Claude Desktop, in `claude_desktop_config.json`, and Cursor, in `~/.cursor/mcp.json` or a project's `.cursor/mcp.json`:
+Claude Desktop, in `claude_desktop_config.json`:
 
 ```json
 {

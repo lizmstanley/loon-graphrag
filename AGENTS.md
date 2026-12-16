@@ -32,4 +32,4 @@ Hybrid search (OpenSearch BM25 + vectors), Neo4j knowledge graph, and stdio MCP 
 
 ## CI
 
-`.github/workflows/ci.yml` starts OpenSearch 3.10.0 and Neo4j 2026.10.0-community containers and runs `uv sync --locked --extra graph --extra mcp --extra model`, `uv run ruff check`, `uv run ruff format --check`, and `uv run pytest` on PRs and pushes to `main`.
+`.github/workflows/ci.yml` starts OpenSearch 3.10.0 and Neo4j 2026.10.0-community containers and runs `uv sync --locked --extra graph --extra mcp --extra model`, `uv run ruff check`, `uv run ruff format --check`, and `uv run pytest` on PRs and pushes to `main`. A PR that changes only Markdown or files under `docs/` skips that job, which still reports success. `.github/workflows/pages.yml` deploys `docs/` to GitHub Pages on pushes to `main` that change `docs/`.

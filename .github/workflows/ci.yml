@@ -13,7 +13,32 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          if [[ -z "$files" ]] || grep -Evq '(\.md$|^docs/)' <<<"$files"; then
+            echo "code=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "Docs-only change; skipping check."
+            echo "code=false" >>"$GITHUB_OUTPUT"
+          fi
+
   check:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -27,11 +52,6 @@ jobs:
           OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
         ports:
           - 9200:9200
-        options: >-
-          --health-cmd "curl -fs http://localhost:9200/_cluster/health"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 12
       neo4j:
         # 2026.10.0-community, the version docker-compose.yml runs
         image: neo4j@sha256:388c0e5c6d4543e3d0e6cee3d1e751c05ad9314aa73342cc63cd0ea0946e38bb
@@ -39,11 +59,6 @@ jobs:
           NEO4J_AUTH: neo4j/loon-graphrag
         ports:
           - 7687:7687
-        options: >-
-          --health-cmd "wget -q --spider http://localhost:7474"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,6 +67,19 @@ jobs:
       - run: uv sync --locked --extra graph --extra mcp --extra model
       - run: uv run ruff check
       - run: uv run ruff format --check
+      - name: Wait for OpenSearch and Neo4j
+        env:
+          NEO4J_CONTAINER: ${{ job.services.neo4j.id }}
+        run: |
+          for _ in $(seq 120); do
+            if curl -fs --max-time 2 http://localhost:9200/_cluster/health >/dev/null \
+              && timeout 2 docker exec "$NEO4J_CONTAINER" wget -q --spider http://localhost:7474; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::OpenSearch or Neo4j not ready after 120 s"
+          exit 1
       - run: uv run pytest
         env:
           OPENSEARCH_URL: http://localhost:9200
